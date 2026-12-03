@@ -15,10 +15,12 @@ using WebsiteQuanLyThuVien.Exceptions;
 using WebsiteQuanLyThuVien.Middleware;
 using WebsiteQuanLyThuVien.Models;
 using WebsiteQuanLyThuVien.Models.Authentication;
+using WebsiteQuanLyThuVien.Models.Payment;
 using WebsiteQuanLyThuVien.Repositories;
 using WebsiteQuanLyThuVien.Repositories.Filters;
 using WebsiteQuanLyThuVien.Services;
 using WebsiteQuanLyThuVien.Services.Authentication;
+using WebsiteQuanLyThuVien.Services.Payment;
 using WebsiteQuanLyThuVien.Services.Storage;
 using WebsiteQuanLyThuVien.Services.Uploads;
 
@@ -30,11 +32,10 @@ builder.Services.AddControllersWithViews();
 builder.Services.AddHttpClient();
 builder.Services.AddHttpContextAccessor();
 
-//Đăng ký vnpay
-builder.Services.Configure<VnpayConfiguration>(
-builder.Configuration.GetSection("Vnpay"));
+builder.Services.Configure<VnpayOptions>(
+    builder.Configuration.GetSection("Vnpay"));
 
-builder.Services.AddScoped<IVnpayClient, VnpayClient>();
+builder.Services.AddScoped<IPaymentService, PaymentService>();
 
 // Đăng ký dịch vụ băm mật khẩu của Microsoft cho Class User 
 builder.Services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();

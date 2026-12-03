@@ -1,0 +1,555 @@
+<style>
+    .font-serif-title {
+        font-family: Georgia, Cambria, "Times New Roman", Times, serif;
+    }
+</style>
+
+<div class="max-w-3xl mx-auto px-4 sm:px-6 my-5 space-y-6">
+    <!-- Page Title & Status Badge -->
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div class="space-y-1">
+            <h1 class="text-2xl font-bold text-slate-900 tracking-tight font-serif-title">
+                Chỉnh sửa hồ sơ đăng ký thẻ
+            </h1>
+            <p class="text-xs text-slate-500">
+                Cập nhật lại thông tin hoặc hình ảnh theo yêu cầu của thủ thư để hoàn tất xét duyệt.
+            </p>
+        </div>
+
+        <span id="application-status-badge"
+              class="self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-semibold">
+            <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+            Yêu cầu chỉnh sửa • Mã HS: <span id="application-code" class="font-mono">HS-2026-849201</span>
+        </span>
+    </div>
+
+    <!-- Librarian Feedback Banner -->
+    <div id="librarian-feedback-box"
+         class="bg-amber-50/90 border border-amber-200 rounded-2xl p-4 sm:p-5 space-y-2.5 text-xs">
+        <div class="flex items-start justify-between gap-3">
+            <div class="space-y-1">
+                <h2 class="font-bold text-amber-950 text-xs flex items-center gap-1.5">
+                    <span>Phản hồi từ Thủ thư xét duyệt</span>
+                </h2>
+                <p id="librarian-note" class="text-amber-900 leading-relaxed">
+                    Hồ sơ của bạn tạm thời chưa đạt yêu cầu do ảnh chụp CCCD mặt trước bị lóa sáng mất góc và địa chỉ
+                    thường trú chưa ghi rõ phường/xã. Vui lòng cập nhật lại các mục được đánh dấu bên dưới.
+                </p>
+            </div>
+        </div>
+
+        <div id="flagged-fields-tags" class="flex flex-wrap gap-2 pt-1"></div>
+    </div>
+
+    <!-- Main Form Container -->
+    <div id="edit-form-container" class="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-xs">
+        <form id="edit-application-form" class="space-y-8 text-xs">
+            <!-- SECTION 1: THÔNG TIN CÁ NHÂN -->
+            <div class="space-y-4">
+                <div class="border-b border-slate-100 pb-2">
+                    <h3 class="text-base font-bold text-slate-900">1. Thông tin cá nhân</h3>
+                    <p class="text-[11px] text-slate-500">
+                        Kiểm tra và chỉnh sửa lại các thông tin sai lệch (nếu có).
+                    </p>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div id="field-wrap-fullName">
+                        <div class="flex items-center justify-between mb-1">
+                            <label for="fullName" class="block font-semibold text-slate-700">
+                                Họ và tên *
+                            </label>
+                            <span id="flag-fullName"
+                                  class="hidden text-[10px] font-semibold text-red-600 bg-red-50 px-2 py-0.5 rounded-full border border-red-200">
+                                Cần sửa
+                            </span>
+                        </div>
+                        <input id="fullName" type="text" required placeholder="Nhập họ và tên đầy đủ"
+                               class="w-full text-xs text-slate-800 border border-slate-300 rounded-lg px-3.5 py-2.5 focus:outline-none focus:border-[#1e3a5f]" />
+                    </div>
+
+                    <div id="field-wrap-idCard">
+                        <div class="flex items-center justify-between mb-1">
+                            <label for="idCard" class="block font-semibold text-slate-700">
+                                Số CCCD / CMND *
+                            </label>
+                            <span id="flag-idCard"
+                                  class="hidden text-[10px] font-semibold text-red-600 bg-red-50 px-2 py-0.5 rounded-full border border-red-200">
+                                Cần sửa
+                            </span>
+                        </div>
+                        <input id="idCard" type="text" required placeholder="Nhập số CCCD (12 chữ số)"
+                               class="w-full text-xs text-slate-800 font-mono border border-slate-300 rounded-lg px-3.5 py-2.5 focus:outline-none focus:border-[#1e3a5f]" />
+                    </div>
+
+                    <div id="field-wrap-birthDate">
+                        <div class="flex items-center justify-between mb-1">
+                            <label for="birthDate" class="block font-semibold text-slate-700">
+                                Ngày sinh *
+                            </label>
+                            <span id="flag-birthDate"
+                                  class="hidden text-[10px] font-semibold text-red-600 bg-red-50 px-2 py-0.5 rounded-full border border-red-200">
+                                Cần sửa
+                            </span>
+                        </div>
+                        <input id="birthDate" type="text" required placeholder="DD/MM/YYYY (Ví dụ: 20/05/1995)"
+                               class="w-full text-xs text-slate-800 border border-slate-300 rounded-lg px-3.5 py-2.5 focus:outline-none focus:border-[#1e3a5f]" />
+                    </div>
+
+                    <div id="field-wrap-phone">
+                        <div class="flex items-center justify-between mb-1">
+                            <label for="phone" class="block font-semibold text-slate-700">
+                                Điện thoại *
+                            </label>
+                            <span id="flag-phone"
+                                  class="hidden text-[10px] font-semibold text-red-600 bg-red-50 px-2 py-0.5 rounded-full border border-red-200">
+                                Cần sửa
+                            </span>
+                        </div>
+                        <input id="phone" type="tel" required placeholder="Nhập số điện thoại liên hệ"
+                               class="w-full text-xs text-slate-800 border border-slate-300 rounded-lg px-3.5 py-2.5 focus:outline-none focus:border-[#1e3a5f]" />
+                    </div>
+
+                    <div id="field-wrap-email" class="sm:col-span-2">
+                        <div class="flex items-center justify-between mb-1">
+                            <label for="email" class="block font-semibold text-slate-700">
+                                Email *
+                            </label>
+                            <span id="flag-email"
+                                  class="hidden text-[10px] font-semibold text-red-600 bg-red-50 px-2 py-0.5 rounded-full border border-red-200">
+                                Cần sửa
+                            </span>
+                        </div>
+                        <input id="email" type="email" required placeholder="diachiemail@domain.com"
+                               class="w-full text-xs text-slate-800 border border-slate-300 rounded-lg px-3.5 py-2.5 focus:outline-none focus:border-[#1e3a5f]" />
+                    </div>
+
+                    <div id="field-wrap-address" class="sm:col-span-2">
+                        <div class="flex items-center justify-between mb-1">
+                            <label for="address" class="block font-semibold text-slate-700">
+                                Địa chỉ thường trú *
+                            </label>
+                            <span id="flag-address"
+                                  class="hidden text-[10px] font-semibold text-red-600 bg-red-50 px-2 py-0.5 rounded-full border border-red-200">
+                                Cần sửa
+                            </span>
+                        </div>
+                        <input id="address" type="text" required
+                               placeholder="Nhập địa chỉ nhà, đường, phường/xã, quận/huyện, tỉnh/thành"
+                               class="w-full text-xs text-slate-800 border border-slate-300 rounded-lg px-3.5 py-2.5 focus:outline-none focus:border-[#1e3a5f]" />
+                    </div>
+                </div>
+            </div>
+
+            <!-- SECTION 2: TÀI LIỆU & HÌNH ẢNH XÁC THỰC -->
+            <div class="space-y-4">
+                <div class="border-b border-slate-100 pb-2">
+                    <h3 class="text-base font-bold text-slate-900">2. Tài liệu & Hình ảnh xác thực</h3>
+                    <p class="text-[11px] text-slate-500">
+                        Giữ nguyên các ảnh đã đạt yêu cầu, chỉ cần tải lại những ảnh bị thủ thư yêu cầu bổ sung.
+                    </p>
+                </div>
+
+                <!-- Hidden file inputs -->
+                <input id="profile-input" type="file" accept="image/*" class="hidden" />
+                <input id="id-front-input" type="file" accept="image/*" class="hidden" />
+                <input id="id-back-input" type="file" accept="image/*" class="hidden" />
+
+                <div class="space-y-4">
+                    <!-- 1. Profile Picture Box -->
+                    <div id="box-profileImage"
+                         class="p-4 border border-slate-200 rounded-xl bg-slate-50/50 space-y-2.5 transition-colors">
+                        <div class="flex items-center justify-between gap-2">
+                            <div>
+                                <h4 class="font-bold text-slate-900 text-xs flex items-center gap-1.5">
+                                    <span>1. Ảnh thẻ cá nhân (3x4 / 4x6)</span>
+                                    <span class="text-red-500">*</span>
+                                </h4>
+                                <p class="text-[11px] text-slate-500">
+                                    Chụp rõ mặt, không đeo kính râm, nền sáng để in lên thẻ độc giả.
+                                </p>
+                            </div>
+                            <span id="profile-status-badge"
+                                  class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-semibold border border-emerald-200 shrink-0">
+                                ✓ Đạt yêu cầu
+                            </span>
+                        </div>
+
+                        <div id="profile-dropzone"
+                             class="border-2 border-dashed border-slate-300 hover:border-[#1e3a5f] bg-white rounded-lg p-3.5 cursor-pointer transition-colors">
+                        </div>
+                    </div>
+
+                    <!-- 2. CCCD Front Box -->
+                    <div id="box-idFrontImage"
+                         class="p-4 border border-slate-200 rounded-xl bg-slate-50/50 space-y-2.5 transition-colors">
+                        <div class="flex items-center justify-between gap-2">
+                            <div>
+                                <h4 class="font-bold text-slate-900 text-xs flex items-center gap-1.5">
+                                    <span>2. Ảnh CCCD / CMND - Mặt trước</span>
+                                    <span class="text-red-500">*</span>
+                                </h4>
+                                <p class="text-[11px] text-slate-500">
+                                    Chụp rõ nét mặt trước, thấy rõ số CCCD, họ tên, ảnh chân dung.
+                                </p>
+                            </div>
+                            <span id="id-front-status-badge"
+                                  class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-semibold border border-emerald-200 shrink-0">
+                                ✓ Đạt yêu cầu
+                            </span>
+                        </div>
+
+                        <div id="id-front-dropzone"
+                             class="border-2 border-dashed border-slate-300 hover:border-[#1e3a5f] bg-white rounded-lg p-3.5 cursor-pointer transition-colors">
+                        </div>
+                    </div>
+
+                    <!-- 3. CCCD Back Box -->
+                    <div id="box-idBackImage"
+                         class="p-4 border border-slate-200 rounded-xl bg-slate-50/50 space-y-2.5 transition-colors">
+                        <div class="flex items-center justify-between gap-2">
+                            <div>
+                                <h4 class="font-bold text-slate-900 text-xs flex items-center gap-1.5">
+                                    <span>3. Ảnh CCCD / CMND - Mặt sau</span>
+                                    <span class="text-red-500">*</span>
+                                </h4>
+                                <p class="text-[11px] text-slate-500">
+                                    Chụp rõ nét mặt sau, thấy rõ đặc điểm nhận dạng, ngày cấp và nơi cấp.
+                                </p>
+                            </div>
+                            <span id="id-back-status-badge"
+                                  class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-semibold border border-emerald-200 shrink-0">
+                                ✓ Đạt yêu cầu
+                            </span>
+                        </div>
+
+                        <div id="id-back-dropzone"
+                             class="border-2 border-dashed border-slate-300 hover:border-[#1e3a5f] bg-white rounded-lg p-3.5 cursor-pointer transition-colors">
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- SECTION 3: GHI CHÚ PHẢN HỒI THÊM CHO THỦ THƯ (TÙY CHỌN) -->
+            <div class="space-y-1.5">
+                <label for="applicantNote" class="block font-semibold text-slate-700">
+                    Ghi chú gửi thủ thư (không bắt buộc)
+                </label>
+                <textarea id="applicantNote" rows="2"
+                          placeholder="Ví dụ: Em đã chụp lại mặt trước CCCD rõ nét và bổ sung đầy đủ địa chỉ phường/quận..."
+                          class="w-full text-xs text-slate-800 border border-slate-300 rounded-lg px-3.5 py-2 focus:outline-none focus:border-[#1e3a5f]"></textarea>
+            </div>
+
+            <!-- Actions -->
+            <div
+                class="flex flex-col-reverse sm:flex-row items-center justify-between gap-3 pt-2 border-t border-slate-100">
+                <button type="button" onclick="handleCancelEdit()"
+                        class="w-full sm:w-auto bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-6 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer">
+                    Hủy & Quay lại
+                </button>
+
+                <button id="submit-update-btn" type="submit"
+                        class="w-full sm:w-auto bg-[#1e3a5f] hover:bg-[#142944] text-white px-7 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-sm">
+                    <span>Gửi lại hồ sơ cập nhật</span>
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <!-- SUCCESS VIEW AFTER RESUBMITTING -->
+    <div id="resubmit-success-view"
+         class="hidden bg-white rounded-2xl border border-slate-200 p-6 sm:p-10 shadow-xs text-center space-y-6">
+        <div
+            class="w-16 h-16 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto text-2xl font-bold shadow-xs">
+            ✓
+        </div>
+
+        <div class="space-y-2">
+            <h3 class="text-2xl font-bold text-slate-900 font-serif-title">
+                Đã gửi cập nhật hồ sơ!
+            </h3>
+            <p class="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
+                Thông tin và tài liệu chỉnh sửa của bạn đã được chuyển lại cho bộ phận thủ thư. Hồ sơ sẽ được xem xét
+                lại trong vòng 1-2 ngày làm việc.
+            </p>
+        </div>
+
+        <div class="bg-slate-50 border border-slate-200 rounded-xl p-4 max-w-xs mx-auto space-y-1">
+            <span class="text-[11px] text-slate-400 uppercase font-semibold">
+                Mã hồ sơ đăng ký
+            </span>
+            <span id="success-application-code" class="text-lg font-bold font-mono text-[#1e3a5f] block">
+                HS-2026-849201
+            </span>
+            <span class="text-[10px] text-blue-600 font-semibold block">
+                Trạng thái: Đang chờ xét duyệt lại
+            </span>
+        </div>
+
+        <div class="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+            <button type="button" onclick="handleNavigate('account')"
+                    class="w-full sm:w-auto px-6 py-2.5 bg-[#1e3a5f] hover:bg-[#142944] text-white rounded-xl text-xs font-semibold transition-colors cursor-pointer shadow-sm">
+                Theo dõi trạng thái hồ sơ
+            </button>
+            <button type="button" onclick="reopenEditForm()"
+                    class="w-full sm:w-auto px-6 py-2.5 bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 rounded-xl text-xs font-semibold transition-colors cursor-pointer">
+                Xem lại thông tin vừa gửi
+            </button>
+        </div>
+    </div>
+</div>
+
+<script>
+    // Dữ liệu mẫu hồ sơ đã đăng ký trước đó (khi tích hợp backend, bạn truyền JSON từ Razor Model hoặc fetch API vào đây)
+    const initialApplicationData = {
+        applicationId: '3fa85f64-5717-4562-b3fc-2c963f66afa6',
+        applicationCode: 'HS-2026-849201',
+        librarianFeedback: 'Hồ sơ của bạn tạm thời chưa đạt yêu cầu do ảnh chụp CCCD mặt trước bị lóa sáng mất góc và địa chỉ thường trú chưa ghi rõ phường/xã. Vui lòng cập nhật lại các mục được đánh dấu bên dưới.',
+        // Danh sách các trường bị thủ thư đánh dấu yêu cầu sửa
+        flaggedFields: ['address', 'idFrontImage'],
+        formData: {
+            fullName: 'Nguyễn Văn An',
+            idCard: '079206001234',
+            birthDate: '12/11/2006',
+            phone: '0901234567',
+            email: 'nguyenvanan@example.com',
+            address: '140 Lê Trọng Tấn, TP.HCM',
+        },
+        // Ảnh đã tải lên ở lần đăng ký trước (file = null nghĩa là chưa thay file mới, giữ nguyên file cũ)
+        images: {
+            profileImage: {
+                name: 'anh-the-3x4.jpg',
+                preview: 'https://placehold.co/120x160/e2e8f0/1e3a5f?text=Anh+3x4',
+                file: null,
+                isModified: false
+            },
+            idFrontImage: {
+                name: 'cccd-mat-truoc-cu.jpg',
+                preview: 'https://placehold.co/240x150/fee2e2/991b1b?text=CCCD+Mat+Truoc+(Loi)',
+                file: null,
+                isModified: false
+            },
+            idBackImage: {
+                name: 'cccd-mat-sau.jpg',
+                preview: 'https://placehold.co/240x150/e2e8f0/1e3a5f?text=CCCD+Mat+Sau',
+                file: null,
+                isModified: false
+            }
+        }
+    };
+
+    const fieldLabelsMap = {
+        fullName: { label: 'Họ và tên', targetId: 'field-wrap-fullName' },
+        idCard: { label: 'Số CCCD / CMND', targetId: 'field-wrap-idCard' },
+        birthDate: { label: 'Ngày sinh', targetId: 'field-wrap-birthDate' },
+        phone: { label: 'Điện thoại', targetId: 'field-wrap-phone' },
+        email: { label: 'Email', targetId: 'field-wrap-email' },
+        address: { label: 'Địa chỉ thường trú', targetId: 'field-wrap-address' },
+        profileImage: { label: 'Ảnh thẻ cá nhân', targetId: 'box-profileImage' },
+        idFrontImage: { label: 'CCCD Mặt trước', targetId: 'box-idFrontImage' },
+        idBackImage: { label: 'CCCD Mặt sau', targetId: 'box-idBackImage' },
+    };
+
+    const editState = JSON.parse(JSON.stringify(initialApplicationData));
+
+    function escapeHtml(str) {
+        return String(str)
+            .replace(/&/g, '&')
+            .replace(/</g, '<')
+            .replace(/>/g, '>')
+            .replace(/"/g, '"');
+    }
+
+    function handleNavigate(page) {
+        window.dispatchEvent(new CustomEvent('library:navigate', { detail: { page } }));
+    }
+
+    function handleCancelEdit() {
+        handleNavigate('account');
+    }
+
+    function scrollToField(elementId) {
+        const el = document.getElementById(elementId);
+        if (el) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+    }
+
+    function renderInitialDataAndFlags() {
+        document.getElementById('application-code').textContent = editState.applicationCode;
+        document.getElementById('success-application-code').textContent = editState.applicationCode;
+        document.getElementById('librarian-note').textContent = editState.librarianFeedback;
+
+        // Render các thẻ tag bấm nhanh trên banner thủ thư
+        const tagsContainer = document.getElementById('flagged-fields-tags');
+        tagsContainer.innerHTML = editState.flaggedFields.map((key) => {
+            const meta = fieldLabelsMap[key];
+            if (!meta) return '';
+            return `
+                <button type="button" onclick="scrollToField('${meta.targetId}')"
+                        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-900 hover:bg-amber-100 text-[11px] font-semibold transition-colors cursor-pointer">
+                    <span>! ${escapeHtml(meta.label)}</span>
+                </button>
+            `;
+        }).join('');
+
+        // Đổ dữ liệu form text & highlight các trường bị yêu cầu sửa
+        Object.keys(editState.formData).forEach((key) => {
+            const input = document.getElementById(key);
+            if (input) {
+                input.value = editState.formData[key] || '';
+                if (editState.flaggedFields.includes(key)) {
+                    input.classList.remove('border-slate-300');
+                    input.classList.add('border-red-400', 'bg-red-50/30');
+                    const flagBadge = document.getElementById(`flag-${key}`);
+                    if (flagBadge) flagBadge.classList.remove('hidden');
+                }
+            }
+        });
+    }
+
+    function renderImageDropzone(stateKey, dropzoneId, badgeId, altText, imgSizeClass) {
+        const imgObj = editState.images[stateKey];
+        const dropzoneEl = document.getElementById(dropzoneId);
+        const badgeEl = document.getElementById(badgeId);
+        const boxEl = document.getElementById(`box-${stateKey}`);
+        const isFlagged = editState.flaggedFields.includes(stateKey);
+
+        if (imgObj.isModified) {
+            badgeEl.className = 'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 text-[10px] font-semibold border border-blue-200 shrink-0';
+            badgeEl.textContent = '✓ Đã tải ảnh mới';
+            boxEl.className = 'p-4 border border-blue-200 rounded-xl bg-blue-50/30 space-y-2.5 transition-colors';
+        } else if (isFlagged) {
+            badgeEl.className = 'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-red-50 text-red-700 text-[10px] font-semibold border border-red-200 shrink-0';
+            badgeEl.textContent = '! Cần tải lại ảnh';
+            boxEl.className = 'p-4 border border-red-300 rounded-xl bg-red-50/30 space-y-2.5 transition-colors';
+        } else {
+            badgeEl.className = 'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-semibold border border-emerald-200 shrink-0';
+            badgeEl.textContent = '✓ Đạt yêu cầu';
+            boxEl.className = 'p-4 border border-slate-200 rounded-xl bg-slate-50/50 space-y-2.5 transition-colors';
+        }
+
+        dropzoneEl.innerHTML = `
+            <div class="flex items-center justify-between gap-4 text-left w-full">
+                <div class="flex items-center gap-4 min-w-0">
+                    <img
+                        src="${imgObj.preview}"
+                        alt="${escapeHtml(altText)}"
+                        class="${imgSizeClass} object-cover rounded-md border border-slate-300 shadow-xs flex-shrink-0"
+                    />
+                    <div class="space-y-1 min-w-0">
+                        <p class="font-semibold text-slate-800 text-xs truncate">
+                            ${escapeHtml(imgObj.name)}
+                        </p>
+                        <p class="text-[11px] ${imgObj.isModified ? 'text-blue-600 font-medium' : (isFlagged ? 'text-red-600 font-medium' : 'text-slate-400')}">
+                            ${imgObj.isModified ? 'Ảnh mới vừa chọn (chưa lưu)' : (isFlagged ? 'Ảnh cũ chưa đạt yêu cầu — vui lòng chọn ảnh rõ nét hơn' : 'Ảnh đã tải lên từ hồ sơ gốc')}
+                        </p>
+                    </div>
+                </div>
+                <span class="shrink-0 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold transition-colors">
+                    Thay đổi ảnh
+                </span>
+            </div>
+        `;
+    }
+
+    function setupEditUploadField({ inputId, dropzoneId, badgeId, stateKey, altText, imgSizeClass }) {
+        const inputEl = document.getElementById(inputId);
+        const dropzoneEl = document.getElementById(dropzoneId);
+
+        renderImageDropzone(stateKey, dropzoneId, badgeId, altText, imgSizeClass);
+
+        dropzoneEl.addEventListener('click', () => inputEl.click());
+
+        inputEl.addEventListener('change', (e) => {
+            const file = e.target.files && e.target.files[0];
+            if (!file) return;
+
+            editState.images[stateKey] = {
+                name: file.name,
+                preview: URL.createObjectURL(file),
+                file: file,
+                isModified: true,
+            };
+
+            renderImageDropzone(stateKey, dropzoneId, badgeId, altText, imgSizeClass);
+        });
+    }
+
+    document.getElementById('edit-application-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+
+        const submitBtn = document.getElementById('submit-update-btn');
+        submitBtn.disabled = true;
+        submitBtn.classList.add('opacity-70', 'cursor-not-allowed');
+        submitBtn.innerHTML = '<span>Đang gửi cập nhật...</span>';
+
+        const updatedPayload = {
+            applicationId: editState.applicationId,
+            fullName: document.getElementById('fullName').value.trim(),
+            idCard: document.getElementById('idCard').value.trim(),
+            birthDate: document.getElementById('birthDate').value.trim(),
+            phone: document.getElementById('phone').value.trim(),
+            email: document.getElementById('email').value.trim(),
+            address: document.getElementById('address').value.trim(),
+            applicantNote: document.getElementById('applicantNote').value.trim(),
+            // Chỉ những ảnh có file != null mới cần upload presigned URL + gọi CompleteBatchAsync
+            modifiedFiles: Object.entries(editState.images)
+                .filter(([, img]) => img.isModified && img.file)
+                .map(([key, img]) => ({ field: key, file: img.file })),
+        };
+
+        // Kích hoạt event để bạn móc nối trực tiếp với API presigned upload / CompleteBatchAsync
+        window.dispatchEvent(new CustomEvent('library:application-updated', { detail: updatedPayload }));
+
+        // Giả lập độ trễ lưu dữ liệu 600ms (thay bằng await fetch(...) khi nối API thật)
+        await new Promise((resolve) => setTimeout(resolve, 600));
+
+        submitBtn.disabled = false;
+        submitBtn.classList.remove('opacity-70', 'cursor-not-allowed');
+        submitBtn.innerHTML = '<span>Gửi lại hồ sơ cập nhật</span>';
+
+        document.getElementById('librarian-feedback-box').classList.add('hidden');
+        document.getElementById('edit-form-container').classList.add('hidden');
+        document.getElementById('resubmit-success-view').classList.remove('hidden');
+
+        const statusBadge = document.getElementById('application-status-badge');
+        statusBadge.className = 'self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 text-blue-800 border border-blue-200 text-[11px] font-semibold';
+        statusBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span> Đang chờ duyệt lại • Mã HS: <span class="font-mono">${escapeHtml(editState.applicationCode)}</span>`;
+    });
+
+    function reopenEditForm() {
+        document.getElementById('resubmit-success-view').classList.add('hidden');
+        document.getElementById('librarian-feedback-box').classList.remove('hidden');
+        document.getElementById('edit-form-container').classList.remove('hidden');
+    }
+
+    renderInitialDataAndFlags();
+
+    setupEditUploadField({
+        inputId: 'profile-input',
+        dropzoneId: 'profile-dropzone',
+        badgeId: 'profile-status-badge',
+        stateKey: 'profileImage',
+        altText: 'Ảnh thẻ cá nhân',
+        imgSizeClass: 'w-16 h-20',
+    });
+
+    setupEditUploadField({
+        inputId: 'id-front-input',
+        dropzoneId: 'id-front-dropzone',
+        badgeId: 'id-front-status-badge',
+        stateKey: 'idFrontImage',
+        altText: 'CCCD Mặt trước',
+        imgSizeClass: 'w-24 h-16',
+    });
+
+    setupEditUploadField({
+        inputId: 'id-back-input',
+        dropzoneId: 'id-back-dropzone',
+        badgeId: 'id-back-status-badge',
+        stateKey: 'idBackImage',
+        altText: 'CCCD Mặt sau',
+        imgSizeClass: 'w-24 h-16',
+    });
+</script>
