@@ -1,4 +1,3 @@
-
 const chargeState = {
     // Tách riêng state và mảng dữ liệu cho 2 trạng thái
     tabs: {
@@ -10,8 +9,9 @@ const chargeState = {
     pageSize: 10,
     isLoading: false,
     selectedIds: new Set(),
-    countdownTimer: null,
-    secondsLeft: 900
+    pendingPayChargeIds: [],
+    pendingPayAll: false,
+    isCreatingPayment: false
 };
 
 function formatToVietnamTime(utcDateString) {
@@ -243,16 +243,13 @@ function switchTab(tab) {
 
     const currentTabState = chargeState.tabs[tab];
 
-    // Kiểm tra xem mảng của tab này đã có dữ liệu chưa
     if (currentTabState.items.length > 0) {
-        // Đã có -> Render lại từ mảng cache, không gọi API
         document.getElementById('charges-list-container').innerHTML = '';
         renderNewItems(currentTabState.items);
         document.getElementById('empty-state').classList.toggle('hidden', currentTabState.items.length > 0);
         document.getElementById('end-of-list-msg').classList.toggle('hidden', currentTabState.hasMore);
         updateSelectionToolbar();
     } else {
-        // Mảng rỗng -> Gọi API tải mới
         loadCharges(true);
     }
 }
@@ -335,51 +332,51 @@ function updateSelectionToolbar() {
 
 function openPaySingle(id) {
     const item = chargeState.tabs['UNPAID'].items.find(x => x.id === id);
-    if (item) openPaymentModal([item]);
+    if (item) openPaymentModal([item], false);
 }
 
 function openPaySelected() {
-    const selectedItems = chargeState.tabs['UNPAID'].items.filter(i => isUnpaidStatus(i.status) && chargeState.selectedIds.has(i.id));
-    if (selectedItems.length > 0) openPaymentModal(selectedItems);
+    const selectedItems = chargeState.tabs['UNPAID'].items.filter(
+        i => isUnpaidStatus(i.status) && chargeState.selectedIds.has(i.id)
+    );
+    if (selectedItems.length > 0) openPaymentModal(selectedItems, false);
 }
 
 function openPayAllLoadedUnpaid() {
     const unpaidItems = chargeState.tabs['UNPAID'].items.filter(i => isUnpaidStatus(i.status));
-    if (unpaidItems.length > 0) openPaymentModal(unpaidItems);
+    openPaymentModal(unpaidItems, true);
 }
 
-function openPaymentModal(items) {
-    const totalAmount = items.reduce((sum, i) => sum + Number(i.amount || 0), 0);
+function openPaymentModal(items, payAllUnpaid = false) {
+    chargeState.pendingPayAll = payAllUnpaid;
+    chargeState.pendingPayChargeIds = payAllUnpaid ? [] : items.map(i => i.id);
 
-    document.getElementById('modal-subtitle').innerText = items.length === 1
+    const totalAmount = payAllUnpaid
+        ? Number(chargeState.summary.totalUnpaid || 0)
+        : items.reduce((sum, i) => sum + Number(i.amount || 0), 0);
+
+    const count = payAllUnpaid ? (chargeState.summary.unpaidCount || items.length) : items.length;
+
+    document.getElementById('modal-subtitle').innerText = count === 1 && items[0]
         ? `Khoản phạt: ${items[0].resourceTitle || items[0].chargeTypeName}`
-        : `Thanh toán ${items.length} khoản phạt đã chọn`;
+        : `Thanh toán ${count} khoản phí phạt`;
 
-    document.getElementById('modal-pay-amount').innerText = `${Number(totalAmount).toLocaleString('vi-VN')} ₫`;
-
-    const transferCode = items.length === 1
-        ? `PHAT TV ${items[0].id.substring(0, 6).toUpperCase()}`
-        : `PHAT TV ${items.length}KHOAN`;
-    document.getElementById('modal-transfer-content').innerText = transferCode;
+    document.getElementById('modal-pay-amount').innerText = `${totalAmount.toLocaleString('vi-VN')} ₫`;
 
     const multiBox = document.getElementById('modal-multi-items-box');
     const multiList = document.getElementById('modal-multi-list');
-    if (items.length > 1) {
+    if (items.length > 1 || (payAllUnpaid && count > 1)) {
         multiBox.classList.remove('hidden');
-        document.getElementById('modal-multi-count').innerText = items.length;
+        document.getElementById('modal-multi-count').innerText = count;
         multiList.innerHTML = items.map(f => `
-                <div class="flex items-center justify-between text-[11px] pt-1 first:pt-0">
-                    <span class="text-slate-700 truncate max-w-[220px]">• ${f.resourceTitle || f.chargeTypeName}</span>
-                    <span class="font-bold text-slate-900 ml-2 whitespace-nowrap">${Number(f.amount).toLocaleString('vi-VN')} ₫</span>
-                </div>
-            `).join('');
+            <div class="flex items-center justify-between text-[11px] pt-1 first:pt-0">
+                <span class="text-slate-700 truncate max-w-[220px]">• ${f.resourceTitle || f.chargeTypeName}</span>
+                <span class="font-bold text-slate-900 ml-2 whitespace-nowrap">${Number(f.amount).toLocaleString('vi-VN')} ₫</span>
+            </div>
+        `).join('');
     } else {
         multiBox.classList.add('hidden');
     }
-
-    document.getElementById('qr-active-box').classList.remove('hidden');
-    document.getElementById('qr-expired-box').classList.add('hidden');
-    startCountdown(900);
 
     const modal = document.getElementById('payment-modal');
     const box = document.getElementById('payment-modal-box');
@@ -391,7 +388,7 @@ function openPaymentModal(items) {
 }
 
 function closePaymentModal() {
-    if (chargeState.countdownTimer) clearInterval(chargeState.countdownTimer);
+    if (chargeState.isCreatingPayment) return;
     const modal = document.getElementById('payment-modal');
     const box = document.getElementById('payment-modal-box');
     box.classList.remove('scale-100', 'opacity-100');
@@ -399,71 +396,79 @@ function closePaymentModal() {
     setTimeout(() => modal.classList.add('hidden'), 150);
 }
 
-// CHỈ KHI THANH TOÁN THÀNH CÔNG MỚI RESET VÀ RELOAD LẠI DỮ LIỆU CẢ 2 TAB
-function simulatePaymentSuccess() {
-    closePaymentModal();
-    alert("Thanh toán thành công!");
-    // Reset sạch cache của cả 2 mảng để tải lại trạng thái mới nhất từ server
-    chargeState.tabs['UNPAID'].items = [];
-    chargeState.tabs['PAID'].items = [];
-    loadCharges(true);
-}
+async function proceedVnpayPayment() {
+    if (chargeState.isCreatingPayment) return;
+    chargeState.isCreatingPayment = true;
 
-function startCountdown(seconds) {
-    if (chargeState.countdownTimer) clearInterval(chargeState.countdownTimer);
-    chargeState.secondsLeft = seconds;
-    const el = document.getElementById('modal-countdown');
+    const btn = document.getElementById('btn-confirm-vnpay');
+    const originalHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i><span>Đang kết nối VNPAY...</span>';
 
-    const updateDisplay = () => {
-        const m = Math.floor(chargeState.secondsLeft / 60).toString().padStart(2, '0');
-        const s = (chargeState.secondsLeft % 60).toString().padStart(2, '0');
-        el.innerText = `${m}:${s}`;
-    };
+    try {
+        const endpoint = API?.private?.payment?.createVnpay || '/api/payment/vnpay/create';
+        const response = await apiClient.private.post(endpoint, {
+            chargeIds: chargeState.pendingPayChargeIds,
+            payAllUnpaid: chargeState.pendingPayAll
+        });
 
-    el.className = 'font-mono text-sm font-bold tabular-nums px-2 py-0.5 rounded text-amber-700 bg-amber-50 border border-amber-200';
-    updateDisplay();
-
-    chargeState.countdownTimer = setInterval(() => {
-        chargeState.secondsLeft -= 1;
-        if (chargeState.secondsLeft <= 0) {
-            chargeState.secondsLeft = 0;
-            updateDisplay();
-            clearInterval(chargeState.countdownTimer);
-            el.className = 'font-mono text-sm font-bold tabular-nums px-2 py-0.5 rounded text-rose-700 bg-rose-50 border border-rose-200';
-            document.getElementById('qr-active-box').classList.add('hidden');
-            document.getElementById('qr-expired-box').classList.remove('hidden');
-        } else {
-            updateDisplay();
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+            throw new Error(data.detail || data.message || 'Không thể tạo giao dịch thanh toán VNPAY.');
         }
-    }, 1000);
-}
 
-function copyField(text, msgId) {
-    navigator.clipboard?.writeText(text);
-    const msg = document.getElementById(msgId);
-    if (msg) {
-        msg.classList.remove('hidden');
-        setTimeout(() => msg.classList.add('hidden'), 2000);
+        if (!data.paymentUrl) {
+            throw new Error('Không nhận được liên kết thanh toán từ máy chủ.');
+        }
+
+        // Chuyển hướng sang cổng thanh toán VNPAY
+        window.location.href = data.paymentUrl;
+    } catch (err) {
+        if (typeof showToast === 'function') {
+            showToast(err.message || 'Lỗi kết nối cổng thanh toán.', 'error');
+        } else {
+            alert(err.message);
+        }
+        chargeState.isCreatingPayment = false;
+        btn.disabled = false;
+        btn.innerHTML = originalHtml;
     }
 }
 
-function copyTransferContent() {
-    const text = document.getElementById('modal-transfer-content').innerText;
-    copyField(text, 'copy-content-msg');
+function handleVnpayReturnNotice() {
+    const urlParams = new URLSearchParams(window.location.search);
+    const paymentStatus = urlParams.get('payment');
+    const code = urlParams.get('code');
+    if (!paymentStatus) return;
+
+    if (typeof showToast === 'function') {
+        if (paymentStatus === 'success') {
+            showToast(`Thanh toán thành công${code ? ` (Mã GD: ${code})` : ''}! Các khoản phí đã được gạch nợ.`, 'success');
+        } else if (paymentStatus === 'cancelled') {
+            showToast('Bạn đã hủy giao dịch thanh toán trên cổng VNPAY.', 'warning');
+        } else {
+            showToast('Thanh toán không thành công hoặc chữ ký không hợp lệ. Vui lòng thử lại.', 'error');
+        }
+    }
+
+    // Xóa query ?payment=... khỏi thanh địa chỉ để F5 không hiện lại toast
+    window.history.replaceState({}, document.title, window.location.pathname);
 }
 
 // Khởi tạo Intersection Observer cho Infinite Scroll
 document.addEventListener('DOMContentLoaded', () => {
+    handleVnpayReturnNotice();
+
     const sentinel = document.getElementById('infinite-scroll-sentinel');
     const observer = new IntersectionObserver((entries) => {
         const currentTabState = chargeState.tabs[chargeState.activeTab];
         if (entries[0].isIntersecting && currentTabState.hasMore && !chargeState.isLoading) {
-            loadCharges(false); // Cuộn xuống tự động tải thêm và nối tiếp vào mảng hiện tại
+            loadCharges(false);
         }
     }, {
         rootMargin: '200px'
     });
 
     observer.observe(sentinel);
-    loadCharges(true); // Tải lần đầu cho tab UNPAID
+    loadCharges(true);
 });
