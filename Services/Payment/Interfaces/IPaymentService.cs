@@ -1,0 +1,18 @@
+using WebsiteQuanLyThuVien.DTOs.Requests;
+using WebsiteQuanLyThuVien.DTOs.Responses;
+
+namespace WebsiteQuanLyThuVien.Services.Payment;
+
+public interface IPaymentService
+{
+    Task<CreateVnpayPaymentResponse> CreateVnpayChargePaymentAsync(
+        Guid userId,
+        CreateVnpayPaymentRequest request,
+        string clientIp,
+        string fallbackReturnUrl,
+        CancellationToken cancellationToken = default);
+
+    Task<VnpayCallbackResult> ProcessVnpayCallbackAsync(
+        IQueryCollection query,
+        CancellationToken cancellationToken = default);
+}

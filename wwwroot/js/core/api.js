@@ -51,7 +51,10 @@ const API = {
         },
 
         charge: {
-            mine: 'api/charges/mine'
+            mine: '/api/charges/mine'
+        },
+        payment: {
+            createVnpay: '/api/payment/vnpay/create'
         }
     },
 
