@@ -56,6 +56,7 @@ public interface IFileStorageService
     Task MoveAsync(
         string sourceKey,
         string destinationKey,
+        string minetype,
         CancellationToken cancellationToken = default);
 
 
