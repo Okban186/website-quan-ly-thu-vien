@@ -172,11 +172,12 @@ public class MinioFileStorageService : IFileStorageService
     /// </summary>
     /// <param name="sourceKey">Đường dẫn gốc hiện tại của file.</param>
     /// <param name="destinationKey">Đường dẫn mới muốn dịch chuyển file tới.</param>
-    public async Task MoveAsync(string sourceKey, string destinationKey, CancellationToken cancellationToken = default)
+    public async Task MoveAsync(string sourceKey, string destinationKey, string mineType, CancellationToken cancellationToken = default)
     {
         var copyArgs = new CopyObjectArgs()
             .WithBucket(_options.BucketName)
             .WithObject(destinationKey)
+            .WithContentType(mineType)
             .WithCopyObjectSource(
                 new CopySourceObjectArgs()
                     .WithBucket(_options.BucketName)

@@ -60,7 +60,7 @@ public class PaymentService : IPaymentService
 
         await using var dbTx = await _context.Database.BeginTransactionAsync(cancellationToken);
 
-        //Khóa dòng theo độc giả để 2 tab gửi đồng thời phải xếp hàng tuần tự
+        // Khóa dòng theo độc giả để 2 tab gửi đồng thời phải xếp hàng tuần tự
         await _context.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT 1 FROM library_members WITH (UPDLOCK, ROWLOCK) WHERE id = {memberId}",
             cancellationToken);
@@ -93,7 +93,7 @@ public class PaymentService : IPaymentService
 
         var nowUtc = DateTime.UtcNow;
 
-        //Đóng các giao dịch PENDING đã hết hạn
+        // Đóng các giao dịch PENDING đã hết hạn
         var expiredPending = await _context.PaymentTransactions
             .Where(t => t.MemberId == memberId
                         && t.Status == PaymentTransactionStatus.PENDING
@@ -107,7 +107,7 @@ public class PaymentService : IPaymentService
             oldTx.UpdatedAt = nowUtc;
         }
 
-        //Kiểm tra giao dịch PENDING / PROCESSING còn hạn đang giữ bất kỳ khoản phí nào trong danh sách
+        // Kiểm tra giao dịch PENDING / PROCESSING còn hạn đang giữ bất kỳ khoản phí nào trong danh sách
         var targetChargeIds = charges.Select(c => c.Id).ToHashSet();
 
         var overlappingActiveTxs = await _context.PaymentTransactions
@@ -241,46 +241,59 @@ public class PaymentService : IPaymentService
             return new VnpayCallbackResult("01", "Order not found", false, false, null, null);
         }
 
-        var memberId = await _context.PaymentTransactions
+        var txMeta = await _context.PaymentTransactions
             .AsNoTracking()
             .Where(t => t.TransactionCode == txnRef)
-            .Select(t => (Guid?)t.MemberId)
+            .Select(t => new { t.Id, t.MemberId })
             .SingleOrDefaultAsync(cancellationToken);
 
-        if (memberId is null)
+        if (txMeta is null)
         {
             return new VnpayCallbackResult("01", "Order not found", false, false, txnRef, null);
         }
 
         await using var dbTx = await _context.Database.BeginTransactionAsync(cancellationToken);
 
-        // Giữ cùng thứ tự khóa với Create (khóa library_members trước) để tránh deadlock
-        await _context.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT 1 FROM library_members WITH (UPDLOCK, ROWLOCK) WHERE id = {memberId.Value}",
-            cancellationToken);
+        if (txMeta.MemberId.HasValue)
+        {
+            // Khóa theo độc giả (đồng bộ thứ tự khóa với CreateVnpayChargePaymentAsync)
+            await _context.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM library_members WITH (UPDLOCK, ROWLOCK) WHERE id = {txMeta.MemberId.Value}",
+                cancellationToken);
+        }
+        else
+        {
+            // Giao dịch đăng ký thẻ (chưa có MemberId) -> khóa dòng payment_transactions
+            await _context.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM payment_transactions WITH (UPDLOCK, ROWLOCK) WHERE id = {txMeta.Id}",
+                cancellationToken);
+        }
 
         var transaction = await _context.PaymentTransactions
             .Include(t => t.PaymentItems)
                 .ThenInclude(pi => pi.Charge)
-            .SingleOrDefaultAsync(t => t.TransactionCode == txnRef, cancellationToken);
+            .Include(t => t.CardRegistration)
+            .SingleOrDefaultAsync(t => t.Id == txMeta.Id, cancellationToken);
 
         if (transaction is null)
         {
             return new VnpayCallbackResult("01", "Order not found", false, false, txnRef, null);
         }
 
+        var isCardRegistration = transaction.CardRegistration is not null;
+
         if (!long.TryParse(rawAmount, NumberStyles.Integer, CultureInfo.InvariantCulture, out var amountTimes100) ||
             amountTimes100 != (long)Math.Round(transaction.TotalAmount * 100m, MidpointRounding.AwayFromZero))
         {
             _logger.LogWarning("VNPAY sai số tiền cho {TxnRef}: nhận {Got}, kỳ vọng {Expected}",
                 txnRef, rawAmount, transaction.TotalAmount * 100m);
-            return new VnpayCallbackResult("04", "Invalid amount", false, false, txnRef, transaction.TotalAmount);
+            return new VnpayCallbackResult("04", "Invalid amount", false, false, txnRef, transaction.TotalAmount, isCardRegistration);
         }
 
         // Idempotency: giao dịch đã được xác nhận thành công trước đó
         if (transaction.Status == PaymentTransactionStatus.PAID)
         {
-            return new VnpayCallbackResult("02", "Order already confirmed", true, false, txnRef, transaction.TotalAmount);
+            return new VnpayCallbackResult("02", "Order already confirmed", true, false, txnRef, transaction.TotalAmount, isCardRegistration);
         }
 
         var nowUtc = DateTime.UtcNow;
@@ -289,34 +302,47 @@ public class PaymentService : IPaymentService
 
         if (isSuccess)
         {
-            var alreadyPaidIds = transaction.PaymentItems
-                .Where(i => i.Charge.Status == ChargeStatus.PAID)
-                .Select(i => i.ChargeId)
-                .ToList();
-
-            if (alreadyPaidIds.Count > 0)
-            {
-                _logger.LogError(
-                    "CẢNH BÁO THANH TOÁN TRÙNG: Giao dịch {TxnRef} thành công trên VNPAY nhưng các khoản phí [{ChargeIds}] đã được thanh toán trước đó. Cần kiểm tra hoàn tiền.",
-                    txnRef, string.Join(", ", alreadyPaidIds));
-            }
-
             transaction.Status = PaymentTransactionStatus.PAID;
             transaction.UpdatedAt = nowUtc;
 
-            foreach (var item in transaction.PaymentItems)
+            if (isCardRegistration)
             {
-                if (item.Charge.Status == ChargeStatus.UNPAID)
+                var reg = transaction.CardRegistration!;
+                if (reg.Status == CardRegistrationStatus.WAITING_FOR_INFORMATION)
                 {
-                    item.Charge.Status = ChargeStatus.PAID;
-                    item.Charge.UpdatedAt = nowUtc;
+                    reg.Status = CardRegistrationStatus.PENDING;
+                    reg.SubmittedAt = nowUtc;
+                    reg.UpdatedAt = nowUtc;
+                }
+            }
+            else
+            {
+                var alreadyPaidIds = transaction.PaymentItems
+                    .Where(i => i.Charge.Status == ChargeStatus.PAID)
+                    .Select(i => i.ChargeId)
+                    .ToList();
+
+                if (alreadyPaidIds.Count > 0)
+                {
+                    _logger.LogError(
+                        "CẢNH BÁO THANH TOÁN TRÙNG: Giao dịch {TxnRef} thành công trên VNPAY nhưng các khoản phí [{ChargeIds}] đã được thanh toán trước đó. Cần kiểm tra hoàn tiền.",
+                        txnRef, string.Join(", ", alreadyPaidIds));
+                }
+
+                foreach (var item in transaction.PaymentItems)
+                {
+                    if (item.Charge.Status == ChargeStatus.UNPAID)
+                    {
+                        item.Charge.Status = ChargeStatus.PAID;
+                        item.Charge.UpdatedAt = nowUtc;
+                    }
                 }
             }
 
             await _context.SaveChangesAsync(cancellationToken);
             await dbTx.CommitAsync(cancellationToken);
 
-            return new VnpayCallbackResult("00", "Confirm Success", true, false, txnRef, transaction.TotalAmount);
+            return new VnpayCallbackResult("00", "Confirm Success", true, false, txnRef, transaction.TotalAmount, isCardRegistration);
         }
 
         var isCancelled = responseCode == "24";
@@ -331,6 +357,6 @@ public class PaymentService : IPaymentService
             await dbTx.CommitAsync(cancellationToken);
         }
 
-        return new VnpayCallbackResult("00", "Confirm Success", false, isCancelled, txnRef, transaction.TotalAmount);
+        return new VnpayCallbackResult("00", "Confirm Success", false, isCancelled, txnRef, transaction.TotalAmount, isCardRegistration);
     }
 }

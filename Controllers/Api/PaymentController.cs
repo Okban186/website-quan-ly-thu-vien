@@ -9,7 +9,7 @@ using WebsiteQuanLyThuVien.Services.Payment;
 namespace WebsiteQuanLyThuVien.Controllers.Api;
 
 [ApiController]
-[Route("api/payment")]
+[Route("api/payments")]
 public class PaymentController : Controller
 {
     private readonly IPaymentService _paymentService;
@@ -35,7 +35,7 @@ public class PaymentController : Controller
                        ?? HttpContext.Connection.RemoteIpAddress?.ToString()
                        ?? "127.0.0.1";
 
-        var fallbackReturnUrl = $"{Request.Scheme}://{Request.Host}/api/payment/vnpay-return";
+        var fallbackReturnUrl = $"{Request.Scheme}://{Request.Host}/api/payments/vnpay-return";
 
         var result = await _paymentService.CreateVnpayChargePaymentAsync(
             userId, request, clientIp, fallbackReturnUrl, cancellationToken);
@@ -62,9 +62,47 @@ public class PaymentController : Controller
     {
         var result = await _paymentService.ProcessVnpayCallbackAsync(Request.Query, cancellationToken);
 
-        var status = result.IsSuccess ? "success" : result.IsCancelled ? "cancelled" : "failed";
-        var code = Uri.EscapeDataString(result.TransactionCode ?? string.Empty);
+        var status = result.IsSuccess ? "PAID" : result.IsCancelled ? "CANCELLED" : "FAILED";
+        var code = result.TransactionCode ?? string.Empty;
 
-        return Redirect($"/charges/mine?payment={status}&code={code}");
+        if (!result.IsCardRegistration)
+        {
+            var queryStatus = result.IsSuccess ? "success" : result.IsCancelled ? "cancelled" : "failed";
+            return Redirect($"/charges/mine?payment={queryStatus}&code={Uri.EscapeDataString(code)}");
+        }
+
+        var title = result.IsSuccess
+            ? "Thanh toán thành công!"
+            : result.IsCancelled
+                ? "Bạn đã hủy giao dịch thanh toán"
+                : "Thanh toán không thành công";
+
+        var safeCode = System.Net.WebUtility.HtmlEncode(code);
+        var html = $$"""
+        <!DOCTYPE html>
+        <html lang="vi">
+        <head><meta charset="utf-8" /><title>{{title}}</title></head>
+        <body style="font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#f8fafc;color:#0f172a;">
+            <div style="background:#fff;padding:28px 32px;border-radius:12px;border:1px solid #e2e8f0;text-align:center;max-width:420px;">
+                <h2 style="margin:0 0 8px;">{{title}}</h2>
+                <p style="color:#475569;font-size:14px;">Mã giao dịch: <strong>{{safeCode}}</strong></p>
+                <p style="color:#64748b;font-size:13px;">Trang đăng ký gốc đã tự động cập nhật. Bạn có thể đóng tab này.</p>
+                <button onclick="window.close()" style="margin-top:12px;padding:10px 20px;border:0;border-radius:8px;background:#1e3a5f;color:#fff;cursor:pointer;font-weight:600;">
+                    Đóng tab này
+                </button>
+            </div>
+            <script>
+                try {
+                    const ch = new BroadcastChannel('card-reg-payment');
+                    ch.postMessage({ transactionCode: "{{safeCode}}", status: "{{status}}" });
+                    ch.close();
+                } catch (_) {}
+                setTimeout(() => { window.close(); }, 1500);
+            </script>
+        </body>
+        </html>
+        """;
+
+        return Content(html, "text/html; charset=utf-8");
     }
 }

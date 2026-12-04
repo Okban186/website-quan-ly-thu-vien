@@ -16,4 +16,5 @@ public record VnpayCallbackResult(
     bool IsSuccess,
     bool IsCancelled,
     string? TransactionCode,
-    decimal? TotalAmount);
+    decimal? TotalAmount,
+    bool IsCardRegistration = false);

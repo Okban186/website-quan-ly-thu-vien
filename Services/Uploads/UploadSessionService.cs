@@ -114,7 +114,7 @@ public class UploadSessionService : IUploadSessionService
         var finalObjectKey = $"{session.UploadType.GetFinalPrefix()}/{Guid.NewGuid()}{extension}";
 
         // Move từ temp sang vị trí chính thức
-        await _fileStorageService.MoveAsync(session.ObjectKey, finalObjectKey, cancellationToken);
+        await _fileStorageService.MoveAsync(session.ObjectKey, finalObjectKey, actualMimeType, cancellationToken);
 
         // Tạo bản ghi StorageFile trước
         var storageFile = new StorageFile

@@ -6,7 +6,7 @@ public class PaymentTransaction
 {
     public Guid Id { get; set; }
 
-    public Guid MemberId { get; set; }
+    public Guid? MemberId { get; set; }
 
     public string TransactionCode { get; set; } = null!;
 
@@ -20,8 +20,7 @@ public class PaymentTransaction
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 
-    public LibraryMember Member { get; set; } = null!;
-
+    public LibraryMember? Member { get; set; }
     public ICollection<PaymentItem> PaymentItems { get; set; } = new List<PaymentItem>();
 
     public CardRegistration? CardRegistration { get; set; }

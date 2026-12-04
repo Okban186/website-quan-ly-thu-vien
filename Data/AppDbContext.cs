@@ -615,7 +615,12 @@ public class ApplicationDbContext : DbContext
             entity.HasIndex(x => x.Status).HasDatabaseName("IX_payment_transactions_status");
 
             entity.HasOne(x => x.Member).WithMany(x => x.PaymentTransactions).HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.NoAction).HasConstraintName("FK_payment_transactions_member");
-
+            entity.HasOne(x => x.Member)
+                .WithMany(x => x.PaymentTransactions)
+                .HasForeignKey(x => x.MemberId)
+                .IsRequired(false)
+                .OnDelete(DeleteBehavior.NoAction)
+                .HasConstraintName("FK_payment_transactions_member");
             entity.ToTable(t =>
             {
                 t.HasCheckConstraint("CK_payment_transactions_method", "[payment_method] IN ('ONLINE_PAYMENT')");
@@ -671,7 +676,12 @@ public class ApplicationDbContext : DbContext
             entity.Property(x => x.IdDocumentNumber).HasColumnName("id_document_number").HasMaxLength(100);
             entity.Property(x => x.Status).HasColumnName("status").HasMaxLength(30).HasConversion<string>().HasDefaultValue(CardRegistrationStatus.WAITING_FOR_INFORMATION);
             entity.Property(x => x.RegistrationTokenHash).HasColumnName("registration_token_hash").HasMaxLength(64);
-
+            entity.HasOne(x => x.User)
+                .WithMany(x => x.CardRegistrations)
+                .HasForeignKey(x => x.UserId)
+                .IsRequired(false)
+                .OnDelete(DeleteBehavior.NoAction)
+                .HasConstraintName("FK_card_registrations_user");
             // Added missing columns mapping
             entity.Property(x => x.RegistrationTokenExpiredAt).HasColumnName("registration_token_expired_at").HasColumnType("datetime2(7)");
             entity.Property(x => x.RegistrationTokenRevokedAt).HasColumnName("registration_token_revoked_at").HasColumnType("datetime2(7)");
@@ -681,7 +691,7 @@ public class ApplicationDbContext : DbContext
             entity.Property(x => x.RejectionReason).HasColumnName("rejection_reason").HasMaxLength(1000);
 
             entity.HasIndex(x => x.PaymentTransactionId).IsUnique().HasDatabaseName("UQ_card_registrations_payment");
-            entity.HasIndex(x => x.RegistrationTokenHash).IsUnique().HasDatabaseName("UQ_card_registrations_token");
+            // entity.HasIndex(x => x.RegistrationTokenHash).IsUnique().HasDatabaseName("UQ_card_registrations_token");
             entity.HasIndex(x => x.UserId).HasDatabaseName("IX_card_registrations_user_id");
             entity.HasIndex(x => x.Status).HasDatabaseName("IX_card_registrations_status");
 
@@ -691,7 +701,10 @@ public class ApplicationDbContext : DbContext
             entity.HasOne(x => x.IdDocumentBackFile).WithMany(x => x.DocumentBackRegistrations).HasForeignKey(x => x.IdDocumentBackFileId).OnDelete(DeleteBehavior.NoAction).HasConstraintName("FK_card_registrations_back_file");
             entity.HasOne(x => x.AvatarFile).WithMany(x => x.AvatarRegistrations).HasForeignKey(x => x.AvatarFileId).OnDelete(DeleteBehavior.NoAction).HasConstraintName("FK_card_registrations_avatar_file");
             entity.HasOne(x => x.Reviewer).WithMany(x => x.ReviewedCardRegistrations).HasForeignKey(x => x.ReviewedBy).OnDelete(DeleteBehavior.NoAction).HasConstraintName("FK_card_registrations_reviewer");
+            entity.Property(x => x.RejectionReason).HasColumnName("rejection_reason").HasMaxLength(1000);
 
+            entity.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("datetime2(7)").HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(x => x.UpdatedAt).HasColumnName("updated_at").HasColumnType("datetime2(7)").HasDefaultValueSql("SYSUTCDATETIME()");
             entity.ToTable(t => { t.HasCheckConstraint("CK_card_registrations_status", "[status] IN ('WAITING_FOR_INFORMATION','PENDING','APPROVED','REJECTED','CANCELLED','EXPIRED')"); });
         });
     }
