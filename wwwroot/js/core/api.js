@@ -23,6 +23,14 @@ const API = {
 
         documentTypes: {
             search: '/api/document-types/search'
+        },
+
+        cardRegistration: {
+            sendOtp: '/api/card-registrations/send-otp',
+            verifyOtp: '/api/card-registrations/verify-otp',
+            createUploadSession: '/api/card-registrations/upload-sessions',
+            submit: '/api/card-registrations/submit',
+            resubmit: '/api/card-registrations/resubmit'
         }
     },
 
@@ -54,7 +62,7 @@ const API = {
             mine: '/api/charges/mine'
         },
         payment: {
-            createVnpay: '/api/payment/vnpay/create'
+            createVnpay: '/api/payments/vnpay/create'
         }
     },
 

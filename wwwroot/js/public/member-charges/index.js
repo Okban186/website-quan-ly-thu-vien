@@ -406,7 +406,7 @@ async function proceedVnpayPayment() {
     btn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i><span>Đang kết nối VNPAY...</span>';
 
     try {
-        const endpoint = API?.private?.payment?.createVnpay || '/api/payment/vnpay/create';
+        const endpoint = API?.private?.payment?.createVnpay || '/api/payments/vnpay/create';
         const response = await apiClient.private.post(endpoint, {
             chargeIds: chargeState.pendingPayChargeIds,
             payAllUnpaid: chargeState.pendingPayAll
