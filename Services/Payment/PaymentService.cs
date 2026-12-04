@@ -60,7 +60,7 @@ public class PaymentService : IPaymentService
 
         await using var dbTx = await _context.Database.BeginTransactionAsync(cancellationToken);
 
-        //Khóa dòng theo độc giả để 2 tab gửi đồng thời phải xếp hàng tuần tự
+        // Khóa dòng theo độc giả để 2 tab gửi đồng thời phải xếp hàng tuần tự
         await _context.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT 1 FROM library_members WITH (UPDLOCK, ROWLOCK) WHERE id = {memberId}",
             cancellationToken);
@@ -93,7 +93,7 @@ public class PaymentService : IPaymentService
 
         var nowUtc = DateTime.UtcNow;
 
-        //Đóng các giao dịch PENDING đã hết hạn
+        // Đóng các giao dịch PENDING đã hết hạn
         var expiredPending = await _context.PaymentTransactions
             .Where(t => t.MemberId == memberId
                         && t.Status == PaymentTransactionStatus.PENDING
@@ -107,7 +107,7 @@ public class PaymentService : IPaymentService
             oldTx.UpdatedAt = nowUtc;
         }
 
-        //Kiểm tra giao dịch PENDING / PROCESSING còn hạn đang giữ bất kỳ khoản phí nào trong danh sách
+        // Kiểm tra giao dịch PENDING / PROCESSING còn hạn đang giữ bất kỳ khoản phí nào trong danh sách
         var targetChargeIds = charges.Select(c => c.Id).ToHashSet();
 
         var overlappingActiveTxs = await _context.PaymentTransactions
@@ -290,7 +290,7 @@ public class PaymentService : IPaymentService
             return new VnpayCallbackResult("04", "Invalid amount", false, false, txnRef, transaction.TotalAmount, isCardRegistration);
         }
 
-        // Idempotency
+        // Idempotency: giao dịch đã được xác nhận thành công trước đó
         if (transaction.Status == PaymentTransactionStatus.PAID)
         {
             return new VnpayCallbackResult("02", "Order already confirmed", true, false, txnRef, transaction.TotalAmount, isCardRegistration);
@@ -317,6 +317,18 @@ public class PaymentService : IPaymentService
             }
             else
             {
+                var alreadyPaidIds = transaction.PaymentItems
+                    .Where(i => i.Charge.Status == ChargeStatus.PAID)
+                    .Select(i => i.ChargeId)
+                    .ToList();
+
+                if (alreadyPaidIds.Count > 0)
+                {
+                    _logger.LogError(
+                        "CẢNH BÁO THANH TOÁN TRÙNG: Giao dịch {TxnRef} thành công trên VNPAY nhưng các khoản phí [{ChargeIds}] đã được thanh toán trước đó. Cần kiểm tra hoàn tiền.",
+                        txnRef, string.Join(", ", alreadyPaidIds));
+                }
+
                 foreach (var item in transaction.PaymentItems)
                 {
                     if (item.Charge.Status == ChargeStatus.UNPAID)
