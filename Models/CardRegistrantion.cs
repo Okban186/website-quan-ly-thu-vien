@@ -6,7 +6,7 @@ public class CardRegistration
 {
     public Guid Id { get; set; }
 
-    public Guid UserId { get; set; }
+    public Guid? UserId { get; set; }
     public Guid? PaymentTransactionId { get; set; }
 
     public string? FullName { get; set; }
@@ -34,7 +34,7 @@ public class CardRegistration
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 
-    public User User { get; set; } = null!;
+    public User? User { get; set; } = null!;
 
     public PaymentTransaction? PaymentTransaction { get; set; }
 

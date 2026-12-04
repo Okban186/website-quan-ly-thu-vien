@@ -1030,9 +1030,6 @@ CREATE TABLE card_registrations (
     CONSTRAINT UQ_card_registrations_payment
         UNIQUE (payment_transaction_id),
 
-    CONSTRAINT UQ_card_registrations_token
-        UNIQUE (registration_token_hash),
-
     CONSTRAINT FK_card_registrations_user
         FOREIGN KEY (user_id)
         REFERENCES users(id)
