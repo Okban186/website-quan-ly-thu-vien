@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IdentityModel.Tokens.Jwt;
 using System.Text;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -23,6 +24,11 @@ using WebsiteQuanLyThuVien.Services.Authentication;
 using WebsiteQuanLyThuVien.Services.Payment;
 using WebsiteQuanLyThuVien.Services.Storage;
 using WebsiteQuanLyThuVien.Services.Uploads;
+
+using System.Threading.RateLimiting;
+using WebsiteQuanLyThuVien.Models.Email;
+using WebsiteQuanLyThuVien.Services.Email;
+using System.Text.Json.Serialization;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -103,6 +109,50 @@ builder.Services.AddScoped<FilterHandlerRegistry>();
 builder.Services.AddScoped<ResourceFilterExpressionService>();
 
 
+
+
+builder.Services.AddMemoryCache();
+builder.Services.Configure<SmtpOptions>(builder.Configuration.GetSection("Smtp"));
+builder.Services.AddScoped<IEmailService, SmtpEmailService>();
+builder.Services.AddScoped<ICardRegistrationService, CardRegistrationService>();
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = async (context, token) =>
+    {
+        context.HttpContext.Response.ContentType = "application/json; charset=utf-8";
+        await context.HttpContext.Response.WriteAsJsonAsync(new
+        {
+            status = 429,
+            title = "Quá nhiều yêu cầu",
+            detail = "Bạn thao tác quá nhanh. Vui lòng thử lại sau vài phút."
+        }, token);
+    };
+
+    static string GetClientIp(HttpContext ctx)
+        => ctx.Request.Headers["X-Forwarded-For"].FirstOrDefault()?.Split(',')[0].Trim()
+           ?? ctx.Connection.RemoteIpAddress?.ToString()
+           ?? "unknown";
+
+    options.AddPolicy("card-reg-otp", ctx =>
+        RateLimitPartition.GetFixedWindowLimiter(GetClientIp(ctx), _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 6,
+            Window = TimeSpan.FromMinutes(15),
+            QueueLimit = 0
+        }));
+
+    options.AddPolicy("card-reg-submit", ctx =>
+        RateLimitPartition.GetFixedWindowLimiter(GetClientIp(ctx), _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 5,
+            Window = TimeSpan.FromMinutes(15),
+            QueueLimit = 0
+        }));
+});
+
+
 // builder.Services.AddCors(options =>
 // {
 //     options.AddPolicy("TestHtml", policy =>
@@ -118,6 +168,13 @@ builder.Services.AddScoped<ResourceFilterExpressionService>();
 builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection("Jwt"));
 
 
+builder.Services.AddControllers()
+    .AddJsonOptions(options =>
+    {
+        options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
+    });
+
+builder.Services.AddHostedService<CardRegistrationExpirationWorker>();
 builder.Services
     /// <summary>
     /// Cấu hình dịch vụ Xác thực (Authentication) sử dụng cơ chế JWT Bearer làm phương thức mặc định.
