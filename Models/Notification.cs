@@ -8,6 +8,8 @@ public class Notification
     public string Message { get; set; } = null!;
     public string? NotificationType { get; set; }
 
+    public string? ActionUrl { get; set; }
+
     public DateTime CreatedAt { get; set; }
 
     public ICollection<NotificationRecipient> Recipients { get; set; } = new List<NotificationRecipient>();

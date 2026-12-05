@@ -8,6 +8,7 @@ using WebsiteQuanLyThuVien.Enums;
 using WebsiteQuanLyThuVien.Exceptions;
 using WebsiteQuanLyThuVien.Models;
 using WebsiteQuanLyThuVien.Models.Payment;
+using WebsiteQuanLyThuVien.Services.Notifications;
 
 namespace WebsiteQuanLyThuVien.Services.Payment;
 
@@ -15,15 +16,18 @@ public class PaymentService : IPaymentService
 {
     private readonly ApplicationDbContext _context;
     private readonly VnpayOptions _vnpayOptions;
+    private readonly INotificationService _notificationService;
     private readonly ILogger<PaymentService> _logger;
 
     public PaymentService(
-        ApplicationDbContext context,
-        IOptions<VnpayOptions> vnpayOptions,
-        ILogger<PaymentService> logger)
+       ApplicationDbContext context,
+       IOptions<VnpayOptions> vnpayOptions,
+       INotificationService notificationService,
+       ILogger<PaymentService> logger)
     {
         _context = context;
         _vnpayOptions = vnpayOptions.Value;
+        _notificationService = notificationService;
         _logger = logger;
     }
 
@@ -270,6 +274,7 @@ public class PaymentService : IPaymentService
         }
 
         var transaction = await _context.PaymentTransactions
+        .Include(t => t.Member)
             .Include(t => t.PaymentItems)
                 .ThenInclude(pi => pi.Charge)
             .Include(t => t.CardRegistration)
@@ -341,6 +346,27 @@ public class PaymentService : IPaymentService
 
             await _context.SaveChangesAsync(cancellationToken);
             await dbTx.CommitAsync(cancellationToken);
+
+            if (!isCardRegistration && transaction.Member is not null)
+            {
+                try
+                {
+                    await _notificationService.SendToUsersAsync(
+                        userIds: [transaction.Member.UserId],
+                        title: $"Thanh toán thành công giao dịch {txnRef}",
+                        message: $"Hệ thống đã ghi nhận khoản thanh toán **{transaction.TotalAmount:N0} VNĐ** cho mã giao dịch `{txnRef}` ({transaction.PaymentItems.Count} khoản phí).\n\nCác khoản phí liên quan đã được gạch nợ trên tài khoản của bạn.",
+                        notificationType: NotificationTypes.Payment,
+                        actionUrl: NotificationLinks.MyCharges(NotificationLinks.ChargeTabs.Paid),
+                        sendEmail: true,
+                        cancellationToken: cancellationToken);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Gửi thông báo thanh toán thất bại cho giao dịch {TxnRef}.", txnRef);
+                }
+            }
+
+            return new VnpayCallbackResult("00", "Confirm Success", true, false, txnRef, transaction.TotalAmount, isCardRegistration);
 
             return new VnpayCallbackResult("00", "Confirm Success", true, false, txnRef, transaction.TotalAmount, isCardRegistration);
         }

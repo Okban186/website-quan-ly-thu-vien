@@ -29,6 +29,7 @@ using System.Threading.RateLimiting;
 using WebsiteQuanLyThuVien.Models.Email;
 using WebsiteQuanLyThuVien.Services.Email;
 using System.Text.Json.Serialization;
+using WebsiteQuanLyThuVien.Services.Notifications;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -48,6 +49,9 @@ builder.Services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
 
 
 //Đăng ký services
+builder.Services.AddSingleton<INotificationEmailQueue, NotificationEmailQueue>();
+builder.Services.AddHostedService<NotificationEmailWorker>();
+builder.Services.AddScoped<INotificationService, NotificationService>();
 builder.Services.AddScoped<IAuthenticationService, AuthenticationService>();
 
 builder.Services.AddScoped<IJwtTokenService, JwtTokenService>();
@@ -76,6 +80,10 @@ builder.Services.AddScoped<IAccountService, AccountService>();
 builder.Services.AddScoped<ILoanRenewalService, LoanRenewalService>();
 
 builder.Services.AddScoped<IChargeService, ChargeService>();
+
+//Worker
+builder.Services.AddHostedService<LibraryReminderWorker>();
+
 
 
 builder.Services.ConfigureApplicationCookie(options =>

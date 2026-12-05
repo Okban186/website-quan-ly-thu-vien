@@ -1,0 +1,59 @@
+@using WebsiteQuanLyThuVien.Common
+@using WebsiteQuanLyThuVien.Services.Notifications
+@model WebsiteQuanLyThuVien.DTOs.Responses.UserNotificationItemResponse
+@{
+    ViewData["Title"] = $"{Model.Title} - Thư Viện Thành Phố";
+    var typeLabel = string.IsNullOrWhiteSpace(Model.NotificationTypeLabel)
+        ? NotificationTypeHelper.GetLabel(Model.NotificationType)
+        : Model.NotificationTypeLabel;
+    var hasActionUrl = !string.IsNullOrWhiteSpace(Model.ActionUrl)
+                       && Model.ActionUrl.StartsWith('/')
+                       && !Model.ActionUrl.StartsWith("//");
+    var badgeClass = NotificationTypeHelper.GetBadgeClass(Model.NotificationType);
+}
+
+<div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+    <a asp-controller="Notification" asp-action="Index"
+       class="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1e3a5f] hover:underline mb-5">
+        ← Quay lại danh sách thông báo
+    </a>
+
+    <article class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8">
+        <div class="flex flex-wrap items-center gap-2.5 text-xs text-slate-500 mb-3">
+            <span class="px-2.5 py-0.5 rounded-full font-semibold @badgeClass">
+                @typeLabel
+            </span>
+            <span>•</span>
+            <time datetime="@Model.CreatedAt.ToString("O")">
+                @Model.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")
+            </time>
+        </div>
+
+        <h1 class="text-xl sm:text-2xl font-bold text-slate-900 leading-snug">
+            @Model.Title
+        </h1>
+
+        <div class="mt-6 pt-6 border-t border-slate-100 text-sm text-slate-700 leading-relaxed space-y-3
+            [&_h1]:text-lg [&_h1]:font-bold [&_h1]:text-slate-900
+            [&_h2]:text-base [&_h2]:font-bold [&_h2]:text-slate-900 [&_h2]:mt-4
+            [&_h3]:text-sm [&_h3]:font-semibold [&_h3]:text-slate-900
+            [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:space-y-1
+            [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:space-y-1
+            [&_strong]:font-semibold [&_strong]:text-slate-900
+            [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:rounded [&_code]:bg-slate-100 [&_code]:text-[#1e3a5f] [&_code]:text-xs [&_code]:font-mono
+            [&_a]:text-[#1e3a5f] [&_a]:underline">
+            @Html.Raw(SafeMarkDownRerender.ToSafeHtml(Model.Message))
+        </div>
+
+        @if (hasActionUrl)
+        {
+            <div class="mt-8 pt-5 border-t border-slate-100 flex items-center justify-end">
+                <a href="@Model.ActionUrl"
+                   class="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#1e3a5f] hover:bg-[#142944] text-white text-xs sm:text-sm font-semibold transition-colors">
+                    <span>Đi tới trang liên quan</span>
+                    <span aria-hidden="true">→</span>
+                </a>
+            </div>
+        }
+    </article>
+</div>

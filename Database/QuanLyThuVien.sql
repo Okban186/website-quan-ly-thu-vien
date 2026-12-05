@@ -5,7 +5,7 @@
 CREATE TABLE storage_files (
     id UNIQUEIDENTIFIER NOT NULL
         CONSTRAINT PK_storage_files PRIMARY KEY
-        DEFAULT NEWSEQUENTIALID(),
+        DEFAULT NEWID(),
 
     content_type NVARCHAR(100) NULL,
     file_size BIGINT NULL,
@@ -27,7 +27,7 @@ ON storage_files(object_key);
 CREATE TABLE users (
     id UNIQUEIDENTIFIER NOT NULL
         CONSTRAINT PK_users PRIMARY KEY
-        DEFAULT NEWSEQUENTIALID(),
+        DEFAULT NEWID(),
 
     username NVARCHAR(100) NOT NULL,
     email NVARCHAR(255) NOT NULL,
@@ -67,7 +67,7 @@ CREATE TABLE users (
 CREATE TABLE roles (
     id UNIQUEIDENTIFIER NOT NULL
         CONSTRAINT PK_roles PRIMARY KEY
-        DEFAULT NEWSEQUENTIALID(),
+        DEFAULT NEWID(),
 
     name NVARCHAR(100) NOT NULL,
     description NVARCHAR(500) NULL,
@@ -106,7 +106,7 @@ CREATE TABLE user_roles (
 CREATE TABLE staff (
     id UNIQUEIDENTIFIER NOT NULL
         CONSTRAINT PK_staff PRIMARY KEY
-        DEFAULT NEWSEQUENTIALID(),
+        DEFAULT NEWID(),
 
     user_id UNIQUEIDENTIFIER NOT NULL,
 
@@ -134,7 +134,7 @@ CREATE TABLE staff (
 CREATE TABLE library_members (
     id UNIQUEIDENTIFIER NOT NULL
         CONSTRAINT PK_library_members PRIMARY KEY
-        DEFAULT NEWSEQUENTIALID(),
+        DEFAULT NEWID(),
 
     user_id UNIQUEIDENTIFIER NOT NULL,
 
@@ -161,7 +161,7 @@ CREATE TABLE library_members (
 CREATE TABLE library_cards (
     id UNIQUEIDENTIFIER NOT NULL
         CONSTRAINT PK_library_cards PRIMARY KEY
-        DEFAULT NEWSEQUENTIALID(),
+        DEFAULT NEWID(),
 
     member_id UNIQUEIDENTIFIER NOT NULL,
 
@@ -209,7 +209,7 @@ CREATE TABLE library_cards (
 CREATE TABLE publishers (
     id UNIQUEIDENTIFIER NOT NULL
         CONSTRAINT PK_publishers PRIMARY KEY
-        DEFAULT NEWSEQUENTIALID(),
+        DEFAULT NEWID(),
 
     name NVARCHAR(255) NOT NULL,
     address NVARCHAR(500) NULL,
@@ -235,7 +235,7 @@ CREATE TABLE publishers (
 CREATE TABLE locations (
     id UNIQUEIDENTIFIER NOT NULL
         CONSTRAINT PK_locations PRIMARY KEY
-        DEFAULT NEWSEQUENTIALID(),
+        DEFAULT NEWID(),
 
     name NVARCHAR(255) NOT NULL,
     description NVARCHAR(500) NULL,
@@ -259,7 +259,7 @@ CREATE TABLE locations (
 CREATE TABLE document_types (
     id UNIQUEIDENTIFIER NOT NULL
         CONSTRAINT PK_document_types PRIMARY KEY
-        DEFAULT NEWSEQUENTIALID(),
+        DEFAULT NEWID(),
 
     name NVARCHAR(150) NOT NULL,
     description NVARCHAR(500) NULL,
@@ -283,7 +283,7 @@ CREATE TABLE document_types (
 CREATE TABLE resources (
     id UNIQUEIDENTIFIER NOT NULL
         CONSTRAINT PK_resources PRIMARY KEY
-        DEFAULT NEWSEQUENTIALID(),
+        DEFAULT NEWID(),
 
     isbn NVARCHAR(20) NULL,
 
@@ -336,7 +336,7 @@ CREATE TABLE resources (
 CREATE TABLE library_items (
     id UNIQUEIDENTIFIER NOT NULL
         CONSTRAINT PK_library_items PRIMARY KEY
-        DEFAULT NEWSEQUENTIALID(),
+        DEFAULT NEWID(),
 
     resource_id UNIQUEIDENTIFIER NOT NULL,
     location_id UNIQUEIDENTIFIER NULL,
@@ -395,7 +395,7 @@ CREATE TABLE library_items (
 CREATE TABLE categories (
     id UNIQUEIDENTIFIER NOT NULL
         CONSTRAINT PK_categories PRIMARY KEY
-        DEFAULT NEWSEQUENTIALID(),
+        DEFAULT NEWID(),
 
     name NVARCHAR(150) NOT NULL,
     description NVARCHAR(500) NULL,
@@ -445,7 +445,7 @@ CREATE TABLE resource_categories (
 CREATE TABLE authors (
     id UNIQUEIDENTIFIER NOT NULL
         CONSTRAINT PK_authors PRIMARY KEY
-        DEFAULT NEWSEQUENTIALID(),
+        DEFAULT NEWID(),
 
     name NVARCHAR(255) NOT NULL,
     biography NVARCHAR(MAX) NULL,
@@ -490,7 +490,7 @@ CREATE TABLE resource_authors (
 CREATE TABLE borrow_requests (
     id UNIQUEIDENTIFIER NOT NULL
         CONSTRAINT PK_borrow_requests PRIMARY KEY
-        DEFAULT NEWSEQUENTIALID(),
+        DEFAULT NEWID(),
 
     member_id UNIQUEIDENTIFIER NOT NULL,
 
@@ -553,7 +553,7 @@ CREATE TABLE borrow_requests (
 CREATE TABLE borrow_request_items (
     id UNIQUEIDENTIFIER NOT NULL
         CONSTRAINT PK_borrow_request_items PRIMARY KEY
-        DEFAULT NEWSEQUENTIALID(),
+        DEFAULT NEWID(),
 
     borrow_request_id UNIQUEIDENTIFIER NOT NULL,
 
@@ -627,7 +627,7 @@ CREATE TABLE borrow_cart_items (
 CREATE TABLE deliveries (
     id UNIQUEIDENTIFIER NOT NULL
         CONSTRAINT PK_deliveries PRIMARY KEY
-        DEFAULT NEWSEQUENTIALID(),
+        DEFAULT NEWID(),
 
     borrow_request_id UNIQUEIDENTIFIER NOT NULL,
 
@@ -667,7 +667,7 @@ CREATE TABLE deliveries (
 CREATE TABLE loans (
     id UNIQUEIDENTIFIER NOT NULL
         CONSTRAINT PK_loans PRIMARY KEY
-        DEFAULT NEWSEQUENTIALID(),
+        DEFAULT NEWID(),
 
     member_id UNIQUEIDENTIFIER NOT NULL,
 
@@ -725,7 +725,7 @@ CREATE TABLE loans (
 CREATE TABLE loan_items (
     id UNIQUEIDENTIFIER NOT NULL
         CONSTRAINT PK_loan_items PRIMARY KEY
-        DEFAULT NEWSEQUENTIALID(),
+        DEFAULT NEWID(),
 
     loan_id UNIQUEIDENTIFIER NOT NULL,
 
@@ -777,7 +777,7 @@ CREATE TABLE loan_items (
 CREATE TABLE loan_renewals (
     id UNIQUEIDENTIFIER NOT NULL
         CONSTRAINT PK_loan_renewals PRIMARY KEY
-        DEFAULT NEWSEQUENTIALID(),
+        DEFAULT NEWID(),
 
     loan_item_id UNIQUEIDENTIFIER NOT NULL,
 
@@ -808,7 +808,7 @@ CREATE TABLE loan_renewals (
 CREATE TABLE charge_types (
     id UNIQUEIDENTIFIER NOT NULL
         CONSTRAINT PK_charge_types PRIMARY KEY
-        DEFAULT NEWSEQUENTIALID(),
+        DEFAULT NEWID(),
 
     code VARCHAR(50) NOT NULL,
     name NVARCHAR(150) NOT NULL,
@@ -829,7 +829,7 @@ CREATE TABLE charge_types (
 CREATE TABLE charges (
     id UNIQUEIDENTIFIER NOT NULL
         CONSTRAINT PK_charges PRIMARY KEY
-        DEFAULT NEWSEQUENTIALID(),
+        DEFAULT NEWID(),
 
     member_id UNIQUEIDENTIFIER NOT NULL,
 
@@ -864,7 +864,7 @@ CREATE TABLE charges (
 
 CONSTRAINT FK_charges_charge_types
 FOREIGN KEY (charge_type_id)
-REFERENCES charge_types(id);
+REFERENCES charge_types(id),
 
 
     CONSTRAINT CK_charges_status
@@ -892,7 +892,7 @@ REFERENCES charge_types(id);
 CREATE TABLE payment_transactions (
     id UNIQUEIDENTIFIER NOT NULL
         CONSTRAINT PK_payment_transactions PRIMARY KEY
-        DEFAULT NEWSEQUENTIALID(),
+        DEFAULT NEWID(),
 
     member_id UNIQUEIDENTIFIER NOT NULL,
 
@@ -954,7 +954,7 @@ CREATE TABLE payment_transactions (
 CREATE TABLE payment_items (
     id UNIQUEIDENTIFIER NOT NULL
         CONSTRAINT PK_payment_items PRIMARY KEY
-        DEFAULT NEWSEQUENTIALID(),
+        DEFAULT NEWID(),
 
     payment_id UNIQUEIDENTIFIER NOT NULL,
     charge_id UNIQUEIDENTIFIER NOT NULL,
@@ -990,7 +990,7 @@ CREATE TABLE payment_items (
 CREATE TABLE card_registrations (
     id UNIQUEIDENTIFIER NOT NULL
         CONSTRAINT PK_card_registrations PRIMARY KEY
-        DEFAULT NEWSEQUENTIALID(),
+        DEFAULT NEWID(),
 
     user_id UNIQUEIDENTIFIER NOT NULL,
 
@@ -1081,7 +1081,7 @@ CREATE TABLE card_registrations (
 CREATE TABLE resource_images (
     id UNIQUEIDENTIFIER NOT NULL
         CONSTRAINT PK_resource_images PRIMARY KEY
-        DEFAULT NEWSEQUENTIALID(),
+        DEFAULT NEWID(),
 
     resource_id UNIQUEIDENTIFIER NOT NULL,
     file_id UNIQUEIDENTIFIER NOT NULL,
@@ -1122,7 +1122,7 @@ WHERE is_primary = 1;
 CREATE TABLE digital_resources (
     id UNIQUEIDENTIFIER NOT NULL
         CONSTRAINT PK_digital_resources PRIMARY KEY
-        DEFAULT NEWSEQUENTIALID(),
+        DEFAULT NEWID(),
 
     resource_id UNIQUEIDENTIFIER NOT NULL,
     file_id UNIQUEIDENTIFIER NOT NULL,
@@ -1200,12 +1200,14 @@ CREATE TABLE digital_resources (
 CREATE TABLE notifications (
     id UNIQUEIDENTIFIER NOT NULL
         CONSTRAINT PK_notifications PRIMARY KEY
-        DEFAULT NEWSEQUENTIALID(),
+        DEFAULT NEWID(),
 
     title NVARCHAR(255) NOT NULL,
-    message NVARCHAR(1000) NOT NULL,
+    message NVARCHAR(MAX) NOT NULL
 
     notification_type NVARCHAR(50) NULL,
+
+    action_url NVARCHAR(500) NULL;
 
     created_at DATETIME2(7) NOT NULL
         CONSTRAINT DF_notifications_created_at
@@ -1248,7 +1250,7 @@ CREATE TABLE notification_recipients (
 CREATE TABLE copy_issues (
     id UNIQUEIDENTIFIER NOT NULL
         CONSTRAINT PK_copy_issues PRIMARY KEY
-        DEFAULT NEWSEQUENTIALID(),
+        DEFAULT NEWID(),
 
     library_item_id UNIQUEIDENTIFIER NOT NULL,
 
@@ -1307,7 +1309,7 @@ CREATE TABLE copy_issues (
 CREATE TABLE library_item_status_history (
     id UNIQUEIDENTIFIER NOT NULL
         CONSTRAINT PK_library_item_status_history PRIMARY KEY
-        DEFAULT NEWSEQUENTIALID(),
+        DEFAULT NEWID(),
 
     library_item_id UNIQUEIDENTIFIER NOT NULL,
 
@@ -1340,7 +1342,7 @@ CREATE TABLE library_item_status_history (
 CREATE TABLE upload_sessions (
     id UNIQUEIDENTIFIER NOT NULL
         CONSTRAINT PK_upload_sessions PRIMARY KEY
-        DEFAULT NEWSEQUENTIALID(),
+        DEFAULT NEWID(),
 
     user_id UNIQUEIDENTIFIER NULL,
     card_registration_id UNIQUEIDENTIFIER NULL,
@@ -1393,7 +1395,7 @@ CREATE TABLE upload_sessions (
 CREATE TABLE refresh_tokens (
     id UNIQUEIDENTIFIER NOT NULL
         CONSTRAINT PK_refresh_tokens PRIMARY KEY
-        DEFAULT NEWSEQUENTIALID(),
+        DEFAULT NEWID(),
 
     user_id UNIQUEIDENTIFIER NOT NULL,
 
@@ -1432,7 +1434,7 @@ CREATE TABLE refresh_tokens (
 CREATE TABLE revoked_tokens (
     id UNIQUEIDENTIFIER NOT NULL
         CONSTRAINT PK_revoked_tokens PRIMARY KEY
-        DEFAULT NEWSEQUENTIALID(),
+        DEFAULT NEWID(),
 
     jti UNIQUEIDENTIFIER NOT NULL,
 
@@ -1454,7 +1456,7 @@ CREATE TABLE revoked_tokens (
 
 
 CREATE TABLE import_batches (
-    id UNIQUEIDENTIFIER PRIMARY KEY DEFAULT NEWSEQUENTIALID(),
+    id UNIQUEIDENTIFIER PRIMARY KEY DEFAULT NEWID(),
 
     storage_file_id UNIQUEIDENTIFIER NOT NULL,
 
@@ -1949,6 +1951,14 @@ ON refresh_tokens(expires_at);
 CREATE INDEX IX_revoked_tokens_expires_at
 ON revoked_tokens(expires_at);
 
+CREATE INDEX IX_notifications_type_created_at
+ON notifications(notification_type, created_at DESC)
+INCLUDE (title, message);
+
 
 CREATE INDEX IX_deliveries_carrier_tracking_code
 ON deliveries(carrier_tracking_code);
+
+CREATE INDEX IX_notifications_type_created_at
+ON notifications(notification_type, created_at DESC)
+INCLUDE (title, message, action_url);

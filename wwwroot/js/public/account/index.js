@@ -1,15 +1,51 @@
-function switchTab(tabName) {
+const VALID_ACCOUNT_TABS = ['info', 'card', 'security'];
+const DEFAULT_ACCOUNT_TAB = 'info';
+let activeAccountTab = DEFAULT_ACCOUNT_TAB;
+
+function getAccountTabFromUrl() {
+    const tab = (new URLSearchParams(window.location.search).get('tab') || '').toLowerCase();
+    return VALID_ACCOUNT_TABS.includes(tab) ? tab : DEFAULT_ACCOUNT_TAB;
+}
+
+function switchTab(tabName, pushHistory = true) {
+    if (!VALID_ACCOUNT_TABS.includes(tabName) || activeAccountTab === tabName) return;
+
+    const targetContent = document.getElementById(`tab-content-${tabName}`);
+    const activeBtn = document.getElementById(`tab-btn-${tabName}`);
+    if (!targetContent || !activeBtn) return;
+
+    activeAccountTab = tabName;
+
     document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
     document.querySelectorAll('.tab-btn').forEach(el => {
         el.classList.remove('border-[#1e3a5f]', 'text-[#1e3a5f]');
         el.classList.add('border-transparent', 'text-slate-500');
     });
 
-    document.getElementById(`tab-content-${tabName}`).classList.remove('hidden');
-    const activeBtn = document.getElementById(`tab-btn-${tabName}`);
+    targetContent.classList.remove('hidden');
     activeBtn.classList.remove('border-transparent', 'text-slate-500');
     activeBtn.classList.add('border-[#1e3a5f]', 'text-[#1e3a5f]');
+
+    if (pushHistory) {
+        const url = new URL(window.location.href);
+        url.searchParams.set('tab', tabName);
+        const nextUrl = url.pathname + url.search;
+        if (nextUrl !== window.location.pathname + window.location.search) {
+            window.history.pushState({ tab: tabName }, document.title, nextUrl);
+        }
+    }
 }
+
+document.addEventListener('DOMContentLoaded', () => {
+    const initialTab = getAccountTabFromUrl();
+    if (initialTab !== activeAccountTab) {
+        switchTab(initialTab, false);
+    }
+
+    window.addEventListener('popstate', () => {
+        switchTab(getAccountTabFromUrl(), false);
+    });
+});
 
 // Chế độ chỉnh sửa thông tin cá nhân
 function toggleEditMode(isEditing) {

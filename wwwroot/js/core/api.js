@@ -31,7 +31,11 @@ const API = {
             createUploadSession: '/api/card-registrations/upload-sessions',
             submit: '/api/card-registrations/submit',
             resubmit: '/api/card-registrations/resubmit'
-        }
+        },
+
+        notifications: {
+            publicList: '/api/notifications/public'
+        },
     },
 
     private: {
@@ -63,7 +67,14 @@ const API = {
         },
         payment: {
             createVnpay: '/api/payments/vnpay/create'
-        }
+        },
+        notifications: {
+            mine: '/api/notifications/me',
+            unreadCount: '/api/notifications/unread-count',
+            markRead: (id) => `/api/notifications/${id}/read`,
+            markAllRead: '/api/notifications/read-all',
+            broadcast: '/api/notifications/broadcast'
+        },
     },
 
     system: {
