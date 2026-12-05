@@ -201,7 +201,8 @@ function closeBorrowModal() {
 }
 
 function selectModalDelivery(method) {
-    selectedDeliveryMethod = method; // Sẽ nhận 'RESERVATION' hoặc 'DELIVERY'
+    // selectedDeliveryMethod = method; // Sẽ nhận 'RESERVATION' hoặc 'DELIVERY'
+    selectedDeliveryMethod = 'RESERVATION';
     const optionPickup = document.getElementById("option-pickup");
     const optionDelivery = document.getElementById("option-delivery");
     const inputWrapper = document.getElementById("modal-input-wrapper");

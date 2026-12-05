@@ -156,6 +156,19 @@ public class ReservationService : IReservationService
 
     public async Task<BorrowRequestResultResponse> CreateRequestAsync(Guid userId, CreateBorrowRequestDto request, CancellationToken cancellationToken = default)
     {
+        string normalizedType = (request.RequestType ?? string.Empty).Trim().ToUpperInvariant();
+
+        if (normalizedType != "RESERVATION")
+        {
+            if (normalizedType == "DELIVERY")
+            {
+                throw new BusinessException(
+                    "Phương thức giao tận nơi hiện tạm ngưng phục vụ. Vui lòng chọn phương thức nhận tại thư viện.",
+                    StatusCodes.Status400BadRequest);
+            }
+
+            throw new BusinessException("Phương thức không hợp lệ.", StatusCodes.Status400BadRequest);
+        }
         if (request.RequestType != "RESERVATION" && request.RequestType != "DELIVERY")
         {
             throw new BusinessException("Phương thức không hợp lệ.", StatusCodes.Status400BadRequest);
