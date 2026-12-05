@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Mail;
 using Microsoft.Extensions.Options;
+using WebsiteQuanLyThuVien.Common;
 using WebsiteQuanLyThuVien.Models.Email;
 
 namespace WebsiteQuanLyThuVien.Services.Email;
@@ -123,5 +124,94 @@ public class SmtpEmailService : IEmailService
         };
 
         await client.SendMailAsync(message, cancellationToken);
+    }
+
+
+    public async Task SendNotificationBatchEmailAsync(
+    IReadOnlyList<string> toEmails,
+    string title,
+    string message,
+    string? targetUrl = null,
+    CancellationToken cancellationToken = default)
+    {
+        if (toEmails.Count == 0) return;
+
+        if (string.IsNullOrWhiteSpace(_options.Username) || string.IsNullOrWhiteSpace(_options.Password))
+        {
+            _logger.LogWarning(
+                "[DEV NOTIFICATION EMAIL] Chưa cấu hình SMTP. Giả lập gửi '{Title}' tới {Count} địa chỉ email. Link: {Url}",
+                title, toEmails.Count, targetUrl ?? "N/A");
+            return;
+        }
+
+        var fromAddress = string.IsNullOrWhiteSpace(_options.FromEmail) ? _options.Username : _options.FromEmail;
+        var safeTitle = WebUtility.HtmlEncode(title);
+        var safeHtmlMessage = SafeMarkDownRerender.ToSafeHtml(message);
+
+        var ctaHtml = !string.IsNullOrWhiteSpace(targetUrl)
+            ? $"""
+           <div style="margin-top: 20px; text-align: center;">
+               <a href="{WebUtility.HtmlEncode(targetUrl)}"
+                  style="display: inline-block; padding: 11px 22px; background: #1e3a5f; color: #ffffff; text-decoration: none; border-radius: 8px; font-size: 13px; font-weight: 600;">
+                   Xem chi tiết trên Thư Viện Thành Phố
+               </a>
+           </div>
+           """
+            : string.Empty;
+
+        var htmlBody = $"""
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px; color: #0f172a;">
+            <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: #b45309; margin-bottom: 8px;">
+                Thông báo từ Thư Viện Thành Phố
+            </div>
+            <h2 style="margin: 0 0 14px; font-size: 18px; color: #1e3a5f; line-height: 1.4;">{safeTitle}</h2>
+            <div style="font-size: 14px; color: #334155; line-height: 1.65; background: #f8fafc; padding: 16px; border-radius: 8px; border: 1px solid #e2e8f0;">
+                {safeHtmlMessage}
+            </div>
+            {ctaHtml}
+            <p style="margin-top: 18px; font-size: 12px; color: #64748b;">
+                Email này được gửi tự động từ hệ thống quản lý Thư Viện Thành Phố. Vui lòng không trả lời trực tiếp email này.
+            </p>
+        </div>
+        """;
+
+        using var client = new SmtpClient(_options.Host, _options.Port)
+        {
+            Credentials = new NetworkCredential(_options.Username, _options.Password),
+            EnableSsl = _options.EnableSsl,
+            Timeout = 20000
+        };
+
+        foreach (var email in toEmails)
+        {
+            if (cancellationToken.IsCancellationRequested) break;
+
+            try
+            {
+                using var mail = new MailMessage
+                {
+                    From = new MailAddress(fromAddress, _options.FromName),
+                    Subject = $"[Thư viện] {title}",
+                    IsBodyHtml = true,
+                    Body = htmlBody
+                };
+                mail.To.Add(email);
+
+                await client.SendMailAsync(mail, cancellationToken);
+
+                if (toEmails.Count > 1)
+                {
+                    await Task.Delay(150, cancellationToken);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Gửi email thông báo '{Title}' tới {Email} thất bại.", title, email);
+            }
+        }
     }
 }

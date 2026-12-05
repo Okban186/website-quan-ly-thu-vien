@@ -220,11 +220,18 @@ function renderNewItems(items) {
 
     container.appendChild(fragment);
 }
+const DEFAULT_CHARGE_TAB = 'UNPAID';
 
-// Chuyển tab: Kiểm tra mảng, nếu có rồi thì render cache, nếu rỗng mới gọi API
-function switchTab(tab) {
-    if (chargeState.activeTab === tab) return;
-    chargeState.activeTab = tab;
+function getChargeTabFromUrl() {
+    const tab = (new URLSearchParams(window.location.search).get('tab') || '').toUpperCase();
+    return chargeState.tabs[tab] ? tab : DEFAULT_CHARGE_TAB;
+}
+
+function switchTab(tab, pushHistory = true) {
+    const normalizedTab = (tab || '').toUpperCase();
+    if (!chargeState.tabs[normalizedTab] || chargeState.activeTab === normalizedTab) return;
+
+    chargeState.activeTab = normalizedTab;
 
     const tabs = {
         'UNPAID': document.getElementById('tab-unpaid'),
@@ -232,7 +239,8 @@ function switchTab(tab) {
     };
 
     Object.entries(tabs).forEach(([key, el]) => {
-        if (key === tab) {
+        if (!el) return;
+        if (key === normalizedTab) {
             el.classList.add('border-[#1e3a5f]', 'text-[#1e3a5f]');
             el.classList.remove('border-transparent', 'text-slate-500');
         } else {
@@ -241,7 +249,16 @@ function switchTab(tab) {
         }
     });
 
-    const currentTabState = chargeState.tabs[tab];
+    if (pushHistory) {
+        const url = new URL(window.location.href);
+        url.searchParams.set('tab', normalizedTab);
+        const nextUrl = url.pathname + url.search;
+        if (nextUrl !== window.location.pathname + window.location.search) {
+            window.history.pushState({ tab: normalizedTab }, document.title, nextUrl);
+        }
+    }
+
+    const currentTabState = chargeState.tabs[normalizedTab];
 
     if (currentTabState.items.length > 0) {
         document.getElementById('charges-list-container').innerHTML = '';
@@ -436,9 +453,9 @@ async function proceedVnpayPayment() {
 }
 
 function handleVnpayReturnNotice() {
-    const urlParams = new URLSearchParams(window.location.search);
-    const paymentStatus = urlParams.get('payment');
-    const code = urlParams.get('code');
+    const url = new URL(window.location.href);
+    const paymentStatus = url.searchParams.get('payment');
+    const code = url.searchParams.get('code');
     if (!paymentStatus) return;
 
     if (typeof showToast === 'function') {
@@ -451,8 +468,10 @@ function handleVnpayReturnNotice() {
         }
     }
 
-    // Xóa query ?payment=... khỏi thanh địa chỉ để F5 không hiện lại toast
-    window.history.replaceState({}, document.title, window.location.pathname);
+    // Chỉ xóa query payment & code để F5 không lặp toast, giữ nguyên ?tab= nếu có
+    url.searchParams.delete('payment');
+    url.searchParams.delete('code');
+    window.history.replaceState(window.history.state, document.title, url.pathname + url.search);
 }
 
 // Khởi tạo Intersection Observer cho Infinite Scroll
@@ -470,5 +489,15 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     observer.observe(sentinel);
-    loadCharges(true);
+
+    const initialTab = getChargeTabFromUrl();
+    if (initialTab !== chargeState.activeTab) {
+        switchTab(initialTab, false);
+    } else {
+        loadCharges(true);
+    }
+
+    window.addEventListener('popstate', () => {
+        switchTab(getChargeTabFromUrl(), false);
+    });
 });

@@ -1,0 +1,444 @@
+@{
+    ViewData["Title"] = "Trung tâm thông báo - Thư Viện Thành Phố";
+    var isAuthenticated = User.Identity?.IsAuthenticated == true;
+    var isAdmin = User.IsInRole("ADMIN");
+}
+
+<div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+    <!-- Header -->
+    <div class="flex flex-wrap items-center justify-between gap-4 mb-6">
+        <div>
+            <h1 class="text-2xl font-bold text-slate-900">Trung tâm thông báo</h1>
+            <p class="text-sm text-slate-500 mt-1">Theo dõi thông báo chung của thư viện và cập nhật tài khoản của bạn.
+            </p>
+        </div>
+
+        <div class="flex items-center gap-2.5">
+            @if (isAuthenticated)
+            {
+                <button id="page-btn-mark-all" type="button"
+                        class="px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 transition-colors">
+                    Đọc tất cả
+                </button>
+            }
+            @if (isAdmin)
+            {
+                <button id="btn-open-broadcast-modal" type="button"
+                        class="px-4 py-2 text-xs font-semibold rounded-lg bg-[#1e3a5f] hover:bg-[#142944] text-white transition-colors">
+                    + Đăng thông báo tổng
+                </button>
+            }
+        </div>
+    </div>
+
+    <!-- Tabs -->
+    <div class="flex items-center gap-6 border-b border-slate-200 mb-6">
+        @if (isAuthenticated)
+        {
+            <button type="button" data-notif-tab="mine"
+                    class="pb-3 text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-[#1e3a5f] transition-colors">
+                Thông báo của tôi
+            </button>
+            <button type="button" data-notif-tab="unread"
+                    class="pb-3 text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-[#1e3a5f] transition-colors">
+                Chưa đọc
+            </button>
+        }
+        <button type="button" data-notif-tab="public"
+                class="pb-3 text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-[#1e3a5f] transition-colors">
+            Thông báo thư viện
+        </button>
+    </div>
+
+    <!-- Danh sách thông báo -->
+    <div id="notif-page-list" class="space-y-3"></div>
+
+    <!-- Trạng thái trống -->
+    <div id="notif-page-empty" class="hidden bg-white rounded-2xl border border-slate-200 py-14 text-center">
+        <p class="text-sm font-medium text-slate-600">Chưa có thông báo nào trong mục này.</p>
+    </div>
+
+    <!-- Phân trang -->
+    <div id="notif-page-pagination" class="mt-6 flex items-center justify-center gap-2"></div>
+</div>
+
+@if (isAdmin)
+{
+    <!-- Modal đăng thông báo tổng (chỉ ADMIN) -->
+    <div id="broadcast-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6">
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="text-lg font-bold text-slate-900">Đăng thông báo tổng</h2>
+                <button type="button" id="btn-close-broadcast-modal"
+                        class="text-slate-400 hover:text-slate-600 text-xl">×</button>
+            </div>
+
+            <form id="broadcast-form" class="space-y-4">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Tiêu đề *</label>
+                    <input id="broadcast-title" type="text" required maxlength="255"
+                           class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1e3a5f]" />
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Nội dung (hỗ trợ Markdown) *</label>
+                    <textarea id="broadcast-message" rows="6" required maxlength="10000"
+                              placeholder="Hỗ trợ **in đậm**, ## tiêu đề, danh sách - ..."
+                              class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1e3a5f]"></textarea>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Đường dẫn chuyển trang (tùy chọn)</label>
+                    <input id="broadcast-action-url" type="text" maxlength="500"
+                           placeholder="Ví dụ: /Resource/Search hoặc /borrows/management"
+                           class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1e3a5f]" />
+                    <p class="text-[11px] text-slate-400 mt-1">Bỏ trống nếu chỉ muốn độc giả đọc chi tiết thông báo.</p>
+                </div>
+
+                <label class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                    <input id="broadcast-send-email" type="checkbox" checked
+                           class="rounded border-slate-300 text-[#1e3a5f]" />
+                    <span>Gửi thêm qua Email cho toàn bộ tài khoản đang hoạt động</span>
+                </label>
+
+                <div class="flex items-center justify-end gap-2 pt-2">
+                    <button type="button" id="btn-cancel-broadcast"
+                            class="px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50">
+                        Hủy
+                    </button>
+                    <button type="submit" id="btn-submit-broadcast"
+                            class="px-4 py-2 text-xs font-semibold rounded-lg bg-[#1e3a5f] hover:bg-[#142944] text-white">
+                        Đăng thông báo
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+}
+
+@section Scripts {
+    <script>
+        (function () {
+            const IS_AUTH = @(isAuthenticated ? "true" : "false");
+            const VALID_TABS = IS_AUTH ? ['mine', 'unread', 'public'] : ['public'];
+            const DEFAULT_TAB = IS_AUTH ? 'mine' : 'public';
+
+            const state = {
+                activeTab: DEFAULT_TAB,
+                tabs: {
+                    mine: { page: 1, pageSize: 10, totalPages: 1 },
+                    unread: { page: 1, pageSize: 10, totalPages: 1 },
+                    public: { page: 1, pageSize: 10, totalPages: 1 }
+                }
+            };
+
+            const listEl = document.getElementById('notif-page-list');
+            const emptyEl = document.getElementById('notif-page-empty');
+            const paginationEl = document.getElementById('notif-page-pagination');
+
+            function getUi() {
+                return window.NotificationUI;
+            }
+
+            function readUrlState() {
+                const params = new URLSearchParams(window.location.search);
+                const rawTab = (params.get('tab') || '').toLowerCase();
+                const tab = VALID_TABS.includes(rawTab) ? rawTab : DEFAULT_TAB;
+                const rawPage = parseInt(params.get('page'), 10);
+                const page = Number.isFinite(rawPage) && rawPage >= 1 ? rawPage : 1;
+                return { tab, page };
+            }
+
+            function syncUrl(tab, page, usePushState = true) {
+                const url = new URL(window.location.href);
+                url.searchParams.set('tab', tab);
+                url.searchParams.set('page', String(page));
+
+                const nextUrl = url.pathname + url.search;
+                if (nextUrl === window.location.pathname + window.location.search) return;
+
+                if (usePushState) {
+                    window.history.pushState({ tab, page }, document.title, nextUrl);
+                } else {
+                    window.history.replaceState({ tab, page }, document.title, nextUrl);
+                }
+            }
+
+            function updateTabButtons(activeTab) {
+                document.querySelectorAll('[data-notif-tab]').forEach(btn => {
+                    const isActive = btn.dataset.notifTab === activeTab;
+                    btn.classList.toggle('border-[#1e3a5f]', isActive);
+                    btn.classList.toggle('text-[#1e3a5f]', isActive);
+                    btn.classList.toggle('border-transparent', !isActive);
+                    btn.classList.toggle('text-slate-500', !isActive);
+                });
+            }
+
+            async function switchTab(tabName, pushHistory = true) {
+                if (!VALID_TABS.includes(tabName)) return;
+
+                state.activeTab = tabName;
+                const tabState = state.tabs[tabName];
+
+                updateTabButtons(tabName);
+                syncUrl(tabName, tabState.page, pushHistory);
+                await loadCurrentTab();
+            }
+
+            async function goToPage(targetPage, pushHistory = true) {
+                const tabName = state.activeTab;
+                const tabState = state.tabs[tabName];
+                const safePage = Math.max(1, Math.min(targetPage, Math.max(1, tabState.totalPages)));
+
+                if (safePage === tabState.page) return;
+                tabState.page = safePage;
+
+                syncUrl(tabName, safePage, pushHistory);
+                await loadCurrentTab();
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+
+            async function loadCurrentTab() {
+                const tabName = state.activeTab;
+                const tabState = state.tabs[tabName];
+
+                listEl.innerHTML = `<div class="bg-white rounded-2xl border border-slate-200">${getUi().renderSpinner('Đang tải thông báo...', 'md')}</div>`;
+                emptyEl.classList.add('hidden');
+                paginationEl.innerHTML = '';
+
+                try {
+                    let res;
+                    if (tabName === 'public') {
+                        res = await apiClient.public.get(API.public.notifications.publicList, {
+                            params: { page: tabState.page, pageSize: tabState.pageSize }
+                        });
+                    } else {
+                        res = await apiClient.private.get(API.private.notifications.mine, {
+                            params: {
+                                page: tabState.page,
+                                pageSize: tabState.pageSize,
+                                unreadOnly: tabName === 'unread'
+                            }
+                        });
+                    }
+
+                    if (!res.ok) throw new Error('Không thể tải danh sách thông báo.');
+                    const data = await res.json();
+
+                    const totalItems = data.totalItems ?? data.totalCount ?? 0;
+                    const totalPages = Math.max(1, Math.ceil(totalItems / tabState.pageSize));
+                    tabState.totalPages = totalPages;
+
+                    if (tabState.page > totalPages) {
+                        tabState.page = totalPages;
+                        syncUrl(tabName, totalPages, false);
+                        return loadCurrentTab();
+                    }
+
+                    renderList(data.items || [], tabName);
+                    renderPagination(tabState.page, totalPages);
+                } catch (err) {
+                    console.error('[Notification Index]', err);
+                    listEl.innerHTML = '<div class="py-10 text-center text-sm text-rose-500">Không thể tải thông báo lúc này.</div>';
+                    paginationEl.innerHTML = '';
+                }
+            }
+
+            function renderList(items, tabName) {
+                if (!items.length) {
+                    listEl.innerHTML = '';
+                    emptyEl.classList.remove('hidden');
+                    return;
+                }
+
+                emptyEl.classList.add('hidden');
+                const ui = getUi();
+
+                listEl.innerHTML = items.map(item => {
+                    const badge = ui.typeBadge(item.notificationType, item.notificationTypeLabel);
+                    const isUnread = tabName !== 'public' && item.isRead === false;
+                    const detailUrl = `/notifications/detail/${item.id}`;
+                    const hasAction = ui.isSafeInternalUrl(item.actionUrl);
+                    const preview = item.messagePreview || ui.stripMarkdownFallback(item.message);
+
+                    return `
+                                                                    <article data-notif-id="${item.id}"
+                                                                             data-is-unread="${isUnread}"
+                                                                             data-detail-url="${detailUrl}"
+                                                                             class="notif-page-card cursor-pointer rounded-xl border p-4 sm:p-5 transition-colors hover:border-[#1e3a5f]/40 ${isUnread ? 'bg-blue-50/40 border-blue-200' : 'bg-white border-slate-200'}">
+                                                                        <div class="flex items-start gap-3">
+                                                                            ${isUnread ? '<span class="w-2.5 h-2.5 rounded-full bg-[#1e3a5f] shrink-0 mt-1.5"></span>' : ''}
+                                                                            <div class="min-w-0 flex-1">
+                                                                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                                                                    <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${badge.cls}">
+                                                                                        ${ui.escapeHtml(badge.label)}
+                                                                                    </span>
+                                                                                    <span class="text-xs text-slate-400">
+                                                                                        ${ui.formatDateTime(item.createdAt)}
+                                                                                    </span>
+                                                                                </div>
+                                                                                <h2 class="text-sm sm:text-base font-bold text-slate-900 mt-2">
+                                                                                    ${ui.escapeHtml(item.title)}
+                                                                                </h2>
+                                                                                <p class="text-sm text-slate-600 mt-1 line-clamp-2">
+                                                                                    ${ui.escapeHtml(preview)}
+                                                                                </p>
+                                                                                <div class="mt-3 flex flex-wrap items-center gap-4">
+                                                                                    <span class="text-xs font-semibold text-slate-500">Xem chi tiết</span>
+                                                                                    ${hasAction ? `
+                                                                                        <a href="${ui.escapeHtml(item.actionUrl)}"
+                                                                                           data-direct-action="true"
+                                                                                           class="inline-flex items-center gap-1 text-xs font-semibold text-[#1e3a5f] hover:underline">
+                                                                                            <span>Đi tới trang liên quan</span>
+                                                                                            <span>→</span>
+                                                                                        </a>
+                                                                                    ` : ''}
+                                                                                </div>
+                                                                            </div>
+                                                                        </div>
+                                                                    </article>
+                                                                `;
+                }).join('');
+            }
+
+            function renderPagination(currentPage, totalPages) {
+                if (totalPages <= 1) {
+                    paginationEl.innerHTML = '';
+                    return;
+                }
+
+                const btnBase = 'px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors';
+                let html = `
+                                                                <button type="button" data-page="${currentPage - 1}" ${currentPage === 1 ? 'disabled' : ''}
+                                                                        class="${btnBase} ${currentPage === 1 ? 'border-slate-200 text-slate-300 cursor-not-allowed' : 'border-slate-300 text-slate-700 hover:bg-slate-50'}">
+                                                                    ← Trước
+                                                                </button>
+                                                            `;
+
+                for (let p = 1; p <= totalPages; p++) {
+                    const active = p === currentPage;
+                    html += `
+                                                                    <button type="button" data-page="${p}"
+                                                                            class="${btnBase} ${active ? 'bg-[#1e3a5f] border-[#1e3a5f] text-white' : 'border-slate-300 text-slate-700 hover:bg-slate-50'}">
+                                                                        ${p}
+                                                                    </button>
+                                                                `;
+                }
+
+                html += `
+                                                                <button type="button" data-page="${currentPage + 1}" ${currentPage === totalPages ? 'disabled' : ''}
+                                                                        class="${btnBase} ${currentPage === totalPages ? 'border-slate-200 text-slate-300 cursor-not-allowed' : 'border-slate-300 text-slate-700 hover:bg-slate-50'}">
+                                                                    Sau →
+                                                                </button>
+                                                            `;
+
+                paginationEl.innerHTML = html;
+            }
+
+            // Chuyển tab
+            document.querySelectorAll('[data-notif-tab]').forEach(btn => {
+                btn.addEventListener('click', () => switchTab(btn.dataset.notifTab, true));
+            });
+
+            // Chuyển trang
+            paginationEl.addEventListener('click', (e) => {
+                const btn = e.target.closest('button[data-page]');
+                if (!btn || btn.disabled) return;
+                goToPage(parseInt(btn.dataset.page, 10), true);
+            });
+
+            // Click thẻ thông báo / link chuyển trang
+            listEl.addEventListener('click', (e) => {
+                const card = e.target.closest('.notif-page-card');
+                if (!card) return;
+
+                const id = card.dataset.notifId;
+                const isUnread = card.dataset.isUnread === 'true';
+                const directLink = e.target.closest('a[data-direct-action="true"]');
+
+                if (isUnread) {
+                    getUi().markReadKeepAlive(id);
+                    window.dispatchEvent(new CustomEvent('notifications:changed'));
+                }
+
+                if (directLink) return;
+                window.location.href = card.dataset.detailUrl;
+            });
+
+            const markAllPageBtn = document.getElementById('page-btn-mark-all');
+            markAllPageBtn?.addEventListener('click', async () => {
+                getUi().setButtonLoading(markAllPageBtn, true, 'Đang xử lý...');
+                try {
+                    const res = await apiClient.private.post(API.private.notifications.markAllRead);
+                    if (!res.ok) return;
+                    window.dispatchEvent(new CustomEvent('notifications:changed'));
+                    await loadCurrentTab();
+                    if (typeof showToast === 'function') showToast('Đã đánh dấu tất cả thông báo là đã đọc.', 'success');
+                } catch (err) {
+                    console.error(err);
+                } finally {
+                    getUi().setButtonLoading(markAllPageBtn, false);
+                }
+            });
+
+            // Modal đăng thông báo tổng (ADMIN)
+            const modal = document.getElementById('broadcast-modal');
+            const openModal = () => modal?.classList.remove('hidden');
+            const closeModal = () => modal?.classList.add('hidden');
+            document.getElementById('btn-open-broadcast-modal')?.addEventListener('click', openModal);
+            document.getElementById('btn-close-broadcast-modal')?.addEventListener('click', closeModal);
+            document.getElementById('btn-cancel-broadcast')?.addEventListener('click', closeModal);
+
+            document.getElementById('broadcast-form')?.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const submitBtn = document.getElementById('btn-submit-broadcast');
+                getUi().setButtonLoading(submitBtn, true, 'Đang đăng...');
+
+                try {
+                    const payload = {
+                        title: document.getElementById('broadcast-title').value.trim(),
+                        message: document.getElementById('broadcast-message').value.trim(),
+                        actionUrl: document.getElementById('broadcast-action-url').value.trim() || null,
+                        sendEmail: document.getElementById('broadcast-send-email').checked
+                    };
+                    const res = await apiClient.private.post(API.private.notifications.broadcast, payload);
+                    const data = await res.json();
+
+                    if (!res.ok) {
+                        throw new Error(data.message || 'Đăng thông báo thất bại.');
+                    }
+
+                    closeModal();
+                    e.target.reset();
+                    state.tabs.public.page = 1;
+                    state.tabs.mine.page = 1;
+                    window.dispatchEvent(new CustomEvent('notifications:changed'));
+                    await loadCurrentTab();
+                    if (typeof showToast === 'function') showToast(data.message || 'Đã đăng thông báo tổng.', 'success');
+                } catch (err) {
+                    if (typeof showToast === 'function') showToast(err.message, 'error');
+                } finally {
+                    getUi().setButtonLoading(submitBtn, false);
+                }
+            });
+
+            // Khởi tạo + Back/Forward
+            document.addEventListener('DOMContentLoaded', () => {
+                const { tab, page } = readUrlState();
+                state.activeTab = tab;
+                state.tabs[tab].page = page;
+                updateTabButtons(tab);
+                syncUrl(tab, page, false);
+                loadCurrentTab();
+            });
+
+            window.addEventListener('popstate', () => {
+                const { tab, page } = readUrlState();
+                state.activeTab = tab;
+                state.tabs[tab].page = page;
+                updateTabButtons(tab);
+                loadCurrentTab();
+            });
+        })();
+    </script>
+}

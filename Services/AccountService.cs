@@ -8,6 +8,7 @@ using WebsiteQuanLyThuVien.DTOs.Requests;
 using WebsiteQuanLyThuVien.Enums;
 using WebsiteQuanLyThuVien.Exceptions;
 using WebsiteQuanLyThuVien.Models;
+using WebsiteQuanLyThuVien.Services.Notifications;
 using WebsiteQuanLyThuVien.ViewModels;
 
 namespace WebsiteQuanLyThuVien.Services;
@@ -16,22 +17,30 @@ public class AccountService : IAccountService
 {
     private readonly ApplicationDbContext _context;
     private readonly IPasswordHasher<User> _passwordHasher;
+    private readonly INotificationService _notificationService;
+    private readonly ILogger<AccountService> _logger;
 
-    public AccountService(ApplicationDbContext context, IPasswordHasher<User> passwordHasher)
+    public AccountService(ApplicationDbContext context, IPasswordHasher<User> passwordHasher, INotificationService notificationService, ILogger<AccountService> logger)
     {
         _context = context;
         _passwordHasher = passwordHasher;
+        _notificationService = notificationService;
+        _logger = logger;
     }
 
-    public async Task<UserAccountViewModel> GetUserProfileAsync(Guid userId, CancellationToken cancellationToken = default)
+    public async Task<UserAccountViewModel?> GetUserProfileAsync(Guid userId, CancellationToken cancellationToken = default)
     {
         var rawData = await _context.Users
+            .AsNoTracking()
             .Where(u => u.Id == userId)
             .Select(u => new
             {
                 User = u,
-                Member = _context.LibraryMembers.FirstOrDefault(m => m.UserId == u.Id),
-                IsStaffOrMember = _context.UserRoles
+                MemberId = _context.LibraryMembers
+                    .Where(m => m.UserId == u.Id)
+                    .Select(m => (Guid?)m.Id)
+                    .FirstOrDefault(),
+                IsStaff = _context.UserRoles
                     .Where(ur => ur.UserId == u.Id)
                     .Join(_context.Roles, ur => ur.RoleId, r => r.Id, (ur, r) => r.Name)
                     .Any(roleName => roleName != "MEMBER")
@@ -40,18 +49,19 @@ public class AccountService : IAccountService
 
         if (rawData == null) return null;
 
-        if (rawData.Member == null)
+        if (!rawData.MemberId.HasValue)
         {
             return new UserAccountViewModel
             {
                 FullName = rawData.User.FullName,
-                Quota = rawData.IsStaffOrMember ? 10 : 5,
+                Quota = rawData.IsStaff ? 10 : 5,
                 Email = rawData.User.Email,
                 Phone = rawData.User.Phone,
                 BirthDate = rawData.User.DateOfBirth?.ToString("dd/MM/yyyy"),
                 IdCard = rawData.User.CitizenId,
                 Address = rawData.User.Address,
                 CardNumber = "Chưa có thẻ",
+                CardIssueDate = "",
                 CardStatus = null,
                 CardExpiryDate = "",
                 TotalBorrowed = 0,
@@ -61,33 +71,44 @@ public class AccountService : IAccountService
             };
         }
 
-        Guid memberId = rawData.Member.Id;
+        Guid memberId = rawData.MemberId.Value;
 
+        // Lấy thẻ mới nhất (tránh bốc nhầm thẻ cũ nếu từng cấp lại thẻ)
         var currentCard = await _context.LibraryCards
-            .FirstOrDefaultAsync(c => c.MemberId == memberId, cancellationToken);
+            .Where(c => c.MemberId == memberId)
+            .OrderByDescending(c => c.IssuedAt)
+            .FirstOrDefaultAsync(cancellationToken);
 
-        if (currentCard != null && currentCard.ExpiredAt.HasValue && currentCard.ExpiredAt.Value < DateTime.UtcNow && currentCard.Status != LibraryCardStatus.EXPIRED)
+        // Chỉ chuyển từ ACTIVE -> EXPIRED, tránh ghi đè thẻ đang LOCKED / LOST
+        if (currentCard != null
+            && currentCard.Status == LibraryCardStatus.ACTIVE
+            && currentCard.ExpiredAt.HasValue
+            && currentCard.ExpiredAt.Value < DateTime.UtcNow)
         {
             currentCard.Status = LibraryCardStatus.EXPIRED;
             await _context.SaveChangesAsync(cancellationToken);
         }
 
-
+        // Thống kê đồng nhất theo đơn vị cuốn sách (LoanItems)
         var memberStats = await _context.LibraryMembers
+            .AsNoTracking()
             .Where(m => m.Id == memberId)
             .Select(m => new
             {
+                // Tổng số cuốn sách đã từng mượn
+                TotalBorrowed = _context.LoanItems
+                    .Count(li => _context.Loans.Any(l => l.Id == li.LoanId && l.MemberId == memberId)),
 
-                Card = _context.LibraryCards
-                    .Where(c => c.MemberId == memberId)
-                    .Select(c => new { c.CardNumber, c.Status, c.IssuedAt, c.ExpiredAt })
-                    .FirstOrDefault(),
+                // Số cuốn đang giữ (gồm cả đang trong hạn lẫn quá hạn)
+                // Lưu ý: đổi LoanItemStatus.BORROWED theo đúng tên enum đang dùng trong project của bạn (vd: ACTIVE / BORROWED)
+                BorrowedCount = _context.LoanItems
+                    .Count(li => _context.Loans.Any(l => l.Id == li.LoanId && l.MemberId == memberId)
+                              && (li.Status == LoanItemStatus.BORROWED || li.Status == LoanItemStatus.OVERDUE)),
 
-                TotalBorrowed = _context.Loans.Count(l => l.MemberId == memberId),
-
-                BorrowedCount = _context.Loans.Count(l => l.MemberId == memberId && l.Status == LoanStatus.ACTIVE),
-
-                OverdueCount = _context.LoanItems.Count(li => _context.Loans.Any(l => l.Id == li.LoanId && l.MemberId == memberId) && li.Status == LoanItemStatus.OVERDUE),
+                // Số cuốn đang quá hạn
+                OverdueCount = _context.LoanItems
+                    .Count(li => _context.Loans.Any(l => l.Id == li.LoanId && l.MemberId == memberId)
+                              && li.Status == LoanItemStatus.OVERDUE),
 
                 UnpaidFines = _context.Charges
                     .Where(ch => ch.MemberId == memberId && ch.Status == ChargeStatus.UNPAID)
@@ -98,19 +119,17 @@ public class AccountService : IAccountService
         return new UserAccountViewModel
         {
             FullName = rawData.User.FullName,
-            Quota = rawData.IsStaffOrMember ? 10 : 5,
+            Quota = rawData.IsStaff ? 10 : 5,
             Email = rawData.User.Email,
             Phone = rawData.User.Phone,
             BirthDate = rawData.User.DateOfBirth?.ToString("dd/MM/yyyy"),
             IdCard = rawData.User.CitizenId,
             Address = rawData.User.Address,
 
-
-            CardNumber = memberStats?.Card?.CardNumber ?? "Chưa có thẻ",
-            CardIssueDate = memberStats?.Card?.IssuedAt?.ToString("dd/MM/yyyy") ?? "",
-            CardStatus = memberStats?.Card?.Status.ToString() ?? "Chưa có thẻ",
-            CardExpiryDate = memberStats?.Card?.ExpiredAt?.ToString("dd/MM/yyyy") ?? "",
-
+            CardNumber = currentCard?.CardNumber ?? "Chưa có thẻ",
+            CardIssueDate = currentCard?.IssuedAt?.ToLocalTime().ToString("dd/MM/yyyy") ?? "",
+            CardStatus = currentCard?.Status.ToString(),
+            CardExpiryDate = currentCard?.ExpiredAt?.ToLocalTime().ToString("dd/MM/yyyy") ?? "",
 
             TotalBorrowed = memberStats?.TotalBorrowed ?? 0,
             BorrowedCount = memberStats?.BorrowedCount ?? 0,
@@ -147,6 +166,22 @@ public class AccountService : IAccountService
 
 
         await _context.SaveChangesAsync(cancellationToken);
+
+        try
+        {
+            await _notificationService.SendToUsersAsync(
+                userIds: [userId],
+                title: "Mật khẩu tài khoản vừa được thay đổi",
+                message: "Mật khẩu đăng nhập tài khoản Thư Viện Thành Phố của bạn vừa được cập nhật thành công.\n\nNếu bạn không thực hiện thao tác này, vui lòng liên hệ quản trị viên ngay lập tức.",
+                notificationType: NotificationTypes.System,
+                actionUrl: NotificationLinks.Account(NotificationLinks.AccountTabs.Security),
+                sendEmail: true,
+                cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Gửi thông báo đổi mật khẩu thất bại cho User {UserId}.", userId);
+        }
         return true;
     }
 
@@ -235,6 +270,22 @@ public class AccountService : IAccountService
 
         _context.LibraryCards.Update(card);
         await _context.SaveChangesAsync();
+
+        try
+        {
+            await _notificationService.SendToUsersAsync(
+                userIds: [userId],
+                title: "Thẻ thư viện của bạn đã được tạm khóa",
+                message: $"Thẻ thư viện số **`{card.CardNumber}`** đã được chuyển sang trạng thái **Tạm khóa** theo yêu cầu báo mất.\n\nVui lòng mang theo giấy tờ tùy thân tới quầy thủ thư để mở khóa (nếu tìm lại được) hoặc làm thủ tục cấp lại thẻ.",
+                notificationType: NotificationTypes.Card,
+                actionUrl: NotificationLinks.Account(NotificationLinks.AccountTabs.Card),
+                sendEmail: true,
+                cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Gửi thông báo báo mất thẻ thất bại cho User {UserId}.", userId);
+        }
     }
 
     private bool IsValidEmail(string email)

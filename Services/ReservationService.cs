@@ -8,6 +8,7 @@ using WebsiteQuanLyThuVien.Models;
 using WebsiteQuanLyThuVien.DTOs.Responses;
 using WebsiteQuanLyThuVien.Services.Storage;
 using WebsiteQuanLyThuVien.DTOs;
+using WebsiteQuanLyThuVien.Services.Notifications;
 
 namespace WebsiteQuanLyThuVien.Services;
 
@@ -16,20 +17,25 @@ public class ReservationService : IReservationService
 {
     private readonly ApplicationDbContext _context;
     private readonly IFileStorageService _fileStorageService;
+    private readonly INotificationService _notificationService;
+    private readonly ILogger<ReservationService> _logger;
 
-    public ReservationService(ApplicationDbContext context, IFileStorageService fileStorageService)
+    public ReservationService(ApplicationDbContext context, IFileStorageService fileStorageService, INotificationService notificationService, ILogger<ReservationService> logger)
     {
         _context = context;
         _fileStorageService = fileStorageService;
+        _notificationService = notificationService;
+        _logger = logger;
     }
 
     public async Task CancelRequestItem(Guid id, CancellationToken cancellationToken = default)
     {
         var requestItem = await _context.BorrowRequestItems
             .Include(bri => bri.BorrowRequest)
-            .FirstOrDefaultAsync(bri => bri.Id == id);
+                .ThenInclude(br => br.Member)
+            .Include(bri => bri.Resource)
+            .FirstOrDefaultAsync(bri => bri.Id == id, cancellationToken);
 
-        // Kiểm tra xem Item có tồn tại không
         if (requestItem == null || requestItem.BorrowRequest == null)
         {
             throw new BusinessException("Không tìm thấy yêu cầu tài liệu này", StatusCodes.Status404NotFound);
@@ -37,311 +43,382 @@ public class ReservationService : IReservationService
 
         var mainRequest = requestItem.BorrowRequest;
 
-        //Chặn hủy nếu bản thân Item hoặc Đơn tổng đã hoàn tất/đóng trước đó
+        // Chặn hủy nếu bản thân Item đã kết thúc luồng
         if (requestItem.Status == BorrowRequestItemStatus.CANCELLED ||
             requestItem.Status == BorrowRequestItemStatus.COMPLETED ||
-            requestItem.Status == BorrowRequestItemStatus.REJECTED)
+            requestItem.Status == BorrowRequestItemStatus.REJECTED ||
+            requestItem.Status == BorrowRequestItemStatus.EXPIRED)
         {
-            throw new BusinessException("Tài liệu này đã được xử lý hoặc đã hủy trước đó");
+            throw new BusinessException("Tài liệu này đã được xử lý, hết hạn hoặc đã hủy trước đó.");
         }
 
-        //Dùng BorrowRequest để quyết định xem có cho phép hủy Item này hay không
-        if (mainRequest.RequestType == BorrowRequestType.DELIVERY)
+        // Chặn hủy nếu đơn tổng đã đóng ở cả 2 hình thức RESERVATION và DELIVERY
+        if (mainRequest.Status == BorrowRequestStatus.COMPLETED ||
+            mainRequest.Status == BorrowRequestStatus.REJECTED ||
+            mainRequest.Status == BorrowRequestStatus.CANCELLED ||
+            mainRequest.Status == BorrowRequestStatus.EXPIRED)
         {
-            // Đối với GIAO TẬN NƠI: Nếu trạng thái đơn tổng đã là DELIVERING thì KHÔNG ĐƯỢC phép hủy bất kỳ item nào nữa
-            if (mainRequest.Status == BorrowRequestStatus.DELIVERING)
+            throw new BusinessException("Yêu cầu mượn sách này đã đóng hoặc hoàn tất.");
+        }
+
+        // Đối với GIAO TẬN NƠI: đang vận chuyển thì không cho hủy
+        if (mainRequest.RequestType == BorrowRequestType.DELIVERY &&
+            mainRequest.Status == BorrowRequestStatus.DELIVERING)
+        {
+            throw new BusinessException("Tài liệu đang trong quá trình vận chuyển, không thể hủy.");
+        }
+
+        // Chặn tuyệt đối nếu cuốn này đã phát sinh LoanItem (đã bắt đầu mượn)
+        bool hasLoanItem = await _context.LoanItems
+            .AsNoTracking()
+            .AnyAsync(li => li.Loan.BorrowRequestId == mainRequest.Id
+                            && ((requestItem.LibraryItemId != null && li.LibraryItem.Id == requestItem.LibraryItemId.Value)
+                                || (requestItem.LibraryItemId == null && li.LibraryItem.ResourceId == requestItem.ResourceId)),
+                      cancellationToken);
+
+        if (hasLoanItem)
+        {
+            throw new BusinessException("Tài liệu này đã được bàn giao mượn, không thể hủy.");
+        }
+
+        var nowUtc = DateTime.UtcNow;
+
+        // Nếu thủ thư đã gán bản sao vật lý (chờ lấy), trả lại trạng thái AVAILABLE
+        if (requestItem.LibraryItemId.HasValue)
+        {
+            var physicalItem = await _context.LibraryItems
+                .FirstOrDefaultAsync(li => li.Id == requestItem.LibraryItemId.Value, cancellationToken);
+
+            if (physicalItem != null && physicalItem.Status != LibraryItemStatus.AVAILABLE)
             {
-                throw new BusinessException("Tài liệu đang trong quá trình vận chuyển, không thể hủy.");
+                physicalItem.Status = LibraryItemStatus.AVAILABLE;
             }
-        }
-        else if (mainRequest.RequestType == BorrowRequestType.RESERVATION)
-        {
-            // Đối với NHẬN TẠI THƯ VIỆN: Cho phép hủy tự do ở các trạng thái (PENDING, APPROVED, READY_FOR_PICKUP)
-            // Ngoại trừ các trạng thái kết thúc luồng
-            var invalidReservationStatuses = new[] {
-            BorrowRequestStatus.COMPLETED,
-            BorrowRequestStatus.REJECTED,
-            BorrowRequestStatus.CANCELLED,
-            BorrowRequestStatus.EXPIRED
-        };
 
-            if (invalidReservationStatuses.Contains(mainRequest.Status))
-            {
-                throw new BusinessException("Yêu cầu mượn sách này đã đóng hoặc hoàn tất.");
-            }
+            requestItem.LibraryItemId = null;
         }
 
-        //Tiến hành hủy duy nhất Item được chọn
         requestItem.Status = BorrowRequestItemStatus.CANCELLED;
-        requestItem.UpdatedAt = DateTime.UtcNow;
+        requestItem.UpdatedAt = nowUtc;
 
-        // Kiểm tra xem đơn tổng còn Item nào khác đang hoạt động không
-        // Nếu tất cả các item khác trong đơn này đều đã bị hủy, thì tự động hủy luôn cả Đơn tổng (mainRequest)
-        bool hasOtherActiveItems = await _context.BorrowRequestItems
-            .AnyAsync(bri => bri.BorrowRequestId == mainRequest.Id &&
-                             bri.Id != id &&
-                             bri.Status != BorrowRequestItemStatus.CANCELLED &&
-                             bri.Status != BorrowRequestItemStatus.REJECTED);
+        // Tính lại trạng thái đơn cha theo các item còn lại
+        var otherItemStatuses = await _context.BorrowRequestItems
+            .AsNoTracking()
+            .Where(bri => bri.BorrowRequestId == mainRequest.Id && bri.Id != id)
+            .Select(bri => bri.Status)
+            .ToListAsync(cancellationToken);
 
-        if (!hasOtherActiveItems)
+        var remainingActiveStatuses = otherItemStatuses
+            .Where(s => s != BorrowRequestItemStatus.CANCELLED
+                     && s != BorrowRequestItemStatus.REJECTED
+                     && s != BorrowRequestItemStatus.EXPIRED
+                     && s != BorrowRequestItemStatus.COMPLETED)
+            .ToList();
+
+        if (remainingActiveStatuses.Count == 0)
         {
-            mainRequest.Status = BorrowRequestStatus.CANCELLED;
-            mainRequest.UpdatedAt = DateTime.UtcNow;
+            // Có ít nhất 1 cuốn đã giao xong -> đóng đơn thành COMPLETED; ngược lại mới là CANCELLED
+            bool hasCompletedItem = otherItemStatuses.Contains(BorrowRequestItemStatus.COMPLETED);
+            mainRequest.Status = hasCompletedItem
+                ? BorrowRequestStatus.COMPLETED
+                : BorrowRequestStatus.CANCELLED;
+            mainRequest.UpdatedAt = nowUtc;
         }
-
-        // Lưu thay đổi xuống cơ sở dữ liệu
-        await _context.SaveChangesAsync();
-
-    }
-
-   public async Task<BorrowRequestResultResponse> CreateRequestAsync(Guid userId, CreateBorrowRequestDto request, CancellationToken cancellationToken = default)
-{
-    if (request.RequestType != "RESERVATION" && request.RequestType != "DELIVERY")
-    {
-        throw new BusinessException("Phương thức không hợp lệ.", StatusCodes.Status400BadRequest);
-    }
-
-    if (request.ResourceIds == null || !request.ResourceIds.Any())
-    {
-        throw new BusinessException("Vui lòng chọn ít nhất một tài liệu để đặt mượn");
-    }
-
-    if (request.RequestType == "DELIVERY")
-    {
-        if (string.IsNullOrWhiteSpace(request.DeliveryAddress) ||
-            string.IsNullOrWhiteSpace(request.RecipientPhone))
+        else if (remainingActiveStatuses.All(s => s == BorrowRequestItemStatus.PENDING)
+                 && mainRequest.Status != BorrowRequestStatus.PENDING)
         {
-            throw new BusinessException("Vui lòng cung cấp đầy đủ địa chỉ và số điện thoại người nhận.", StatusCodes.Status400BadRequest);
+            // Không còn cuốn nào đã duyệt/chờ lấy, chỉ còn cuốn PENDING -> hạ đơn cha về PENDING
+            mainRequest.Status = BorrowRequestStatus.PENDING;
+            mainRequest.UpdatedAt = nowUtc;
         }
-
-        var phoneRegex = new System.Text.RegularExpressions.Regex(@"^(0[3|5|7|8|9])+([0-9]{8})$");
-        if (!phoneRegex.IsMatch(request.RecipientPhone.Trim()))
-        {
-            throw new BusinessException("Số điện thoại nhận sách không đúng định dạng (phải gồm 10 chữ số hợp lệ).", StatusCodes.Status400BadRequest);
-        }
-    }
-
-    var userCardInfo = await _context.Users
-        .Where(u => u.Id == userId)
-        .Select(u => new
-        {
-            User = u,
-            Member = u.LibraryMember,
-            Card = u.LibraryMember != null ? u.LibraryMember.LibraryCard : null,
-            Roles = u.UserRoles.Select(ur => ur.Role.Name).ToList()
-        })
-        .FirstOrDefaultAsync(cancellationToken);
-
-    if (userCardInfo?.Member == null || userCardInfo.Card == null)
-    {
-        throw new BusinessException("Tài khoản của bạn chưa được kích hoạt hồ sơ thành viên hoặc chưa cấp thẻ thư viện", StatusCodes.Status403Forbidden);
-    }
-
-    var memberId = userCardInfo.Member.Id;
-    var card = userCardInfo.Card;
-    var roles = userCardInfo.Roles;
-
-    bool isStaff = roles.Contains("LIBRARIAN")
-                || roles.Contains("STOREKEEPER")
-                || roles.Contains("CATALOGER");
-
-    if (userCardInfo.Member.MembershipStatus != LibraryMembershipStatus.ACTIVE)
-    {
-        throw new BusinessException($"Tư cách thành viên của bạn đang ở trạng thái: {userCardInfo.Member.MembershipStatus}", StatusCodes.Status403Forbidden);
-    }
-
-    if (card.Status != LibraryCardStatus.ACTIVE)
-    {
-        throw new BusinessException($"Thẻ thư viện của bạn không hoạt động (Trạng thái: {card.Status})", StatusCodes.Status403Forbidden);
-    }
-
-    var nowUtc = DateTime.UtcNow;
-
-    // Chỉ nhân viên thư viện mới được phép dùng thẻ không thời hạn (ExpiredAt == null)
-    if (!isStaff && !card.ExpiredAt.HasValue)
-    {
-        throw new BusinessException("Thẻ thư viện của bạn chưa được thiết lập thời hạn hợp lệ, vui lòng liên hệ thủ thư.", StatusCodes.Status403Forbidden);
-    }
-
-    if (card.ExpiredAt.HasValue && card.ExpiredAt.Value <= nowUtc)
-    {
-        card.Status = LibraryCardStatus.EXPIRED;
-        card.UpdatedAt = nowUtc;
 
         await _context.SaveChangesAsync(cancellationToken);
-        throw new BusinessException("Thẻ thư viện của bạn đã hết hạn, vui lòng gia hạn để tiếp tục", StatusCodes.Status403Forbidden);
+
+        if (mainRequest.Member is not null)
+        {
+            try
+            {
+                var bookTitle = requestItem.Resource?.Title ?? "tài liệu";
+                await _notificationService.SendToUsersAsync(
+                    userIds: [mainRequest.Member.UserId],
+                    title: $"Đã hủy tài liệu trong yêu cầu {mainRequest.RequestCode}",
+                    message: $"Tài liệu **{bookTitle}** thuộc yêu cầu `{mainRequest.RequestCode}` đã được hủy thành công.",
+                    notificationType: NotificationTypes.Borrow,
+                    actionUrl: NotificationLinks.BorrowManagement(NotificationLinks.BorrowTabs.History),
+                    sendEmail: false,
+                    cancellationToken: cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Gửi thông báo hủy mục mượn {RequestItemId} thất bại.", id);
+            }
+        }
     }
 
-    var hasUnpaidCharges = await _context.Charges
-        .AsNoTracking()
-        .AnyAsync(c => c.MemberId == memberId && c.Status == ChargeStatus.UNPAID, cancellationToken);
-    if (hasUnpaidCharges)
+    public async Task<BorrowRequestResultResponse> CreateRequestAsync(Guid userId, CreateBorrowRequestDto request, CancellationToken cancellationToken = default)
     {
-        throw new BusinessException("Bạn đang có khoản phí phạt chưa thanh toán", StatusCodes.Status402PaymentRequired);
-    }
+        if (request.RequestType != "RESERVATION" && request.RequestType != "DELIVERY")
+        {
+            throw new BusinessException("Phương thức không hợp lệ.", StatusCodes.Status400BadRequest);
+        }
 
-    var activeLoanStatuses = new[] { LoanItemStatus.BORROWED, LoanItemStatus.OVERDUE };
+        if (request.ResourceIds == null || !request.ResourceIds.Any())
+        {
+            throw new BusinessException("Vui lòng chọn ít nhất một tài liệu để đặt mượn");
+        }
 
-    // Chặn cả sách đã chuyển trạng thái OVERDUE lẫn sách BORROWED bị quá hạn
-    var hasOverdueBooks = await _context.LoanItems
-        .AsNoTracking()
-        .AnyAsync(li => li.Loan.MemberId == memberId
-                        && (li.Status == LoanItemStatus.OVERDUE
-                            || (li.Status == LoanItemStatus.BORROWED && li.DueAt < nowUtc)),
-                  cancellationToken);
-    if (hasOverdueBooks)
-    {
-        throw new BusinessException("Bạn đang có sách mượn đã quá hạn chưa trả", StatusCodes.Status403Forbidden);
-    }
+        if (request.RequestType == "DELIVERY")
+        {
+            if (string.IsNullOrWhiteSpace(request.DeliveryAddress) ||
+                string.IsNullOrWhiteSpace(request.RecipientPhone))
+            {
+                throw new BusinessException("Vui lòng cung cấp đầy đủ địa chỉ và số điện thoại người nhận.", StatusCodes.Status400BadRequest);
+            }
 
-    int maxAllowedBooks = isStaff ? 10 : 5;
+            var phoneRegex = new System.Text.RegularExpressions.Regex(@"^(0[3|5|7|8|9])+([0-9]{8})$");
+            if (!phoneRegex.IsMatch(request.RecipientPhone.Trim()))
+            {
+                throw new BusinessException("Số điện thoại nhận sách không đúng định dạng (phải gồm 10 chữ số hợp lệ).", StatusCodes.Status400BadRequest);
+            }
+        }
 
-    var activeParentStatuses = new[]
-    {
+        var userCardInfo = await _context.Users
+            .Where(u => u.Id == userId)
+            .Select(u => new
+            {
+                User = u,
+                Member = u.LibraryMember,
+                Card = u.LibraryMember != null ? u.LibraryMember.LibraryCard : null,
+                Roles = u.UserRoles.Select(ur => ur.Role.Name).ToList()
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (userCardInfo?.Member == null || userCardInfo.Card == null)
+        {
+            throw new BusinessException("Tài khoản của bạn chưa được kích hoạt hồ sơ thành viên hoặc chưa cấp thẻ thư viện", StatusCodes.Status403Forbidden);
+        }
+
+        var memberId = userCardInfo.Member.Id;
+        var card = userCardInfo.Card;
+        var roles = userCardInfo.Roles;
+
+        bool isStaff = roles.Contains("LIBRARIAN")
+                    || roles.Contains("STOREKEEPER")
+                    || roles.Contains("CATALOGER");
+
+        if (userCardInfo.Member.MembershipStatus != LibraryMembershipStatus.ACTIVE)
+        {
+            throw new BusinessException($"Tư cách thành viên của bạn đang ở trạng thái: {userCardInfo.Member.MembershipStatus}", StatusCodes.Status403Forbidden);
+        }
+
+        if (card.Status != LibraryCardStatus.ACTIVE)
+        {
+            throw new BusinessException($"Thẻ thư viện của bạn không hoạt động (Trạng thái: {card.Status})", StatusCodes.Status403Forbidden);
+        }
+
+        var nowUtc = DateTime.UtcNow;
+
+        // Chỉ nhân viên thư viện mới được phép dùng thẻ không thời hạn (ExpiredAt == null)
+        if (!isStaff && !card.ExpiredAt.HasValue)
+        {
+            throw new BusinessException("Thẻ thư viện của bạn chưa được thiết lập thời hạn hợp lệ, vui lòng liên hệ thủ thư.", StatusCodes.Status403Forbidden);
+        }
+
+        if (card.ExpiredAt.HasValue && card.ExpiredAt.Value <= nowUtc)
+        {
+            card.Status = LibraryCardStatus.EXPIRED;
+            card.UpdatedAt = nowUtc;
+
+            await _context.SaveChangesAsync(cancellationToken);
+            throw new BusinessException("Thẻ thư viện của bạn đã hết hạn, vui lòng gia hạn để tiếp tục", StatusCodes.Status403Forbidden);
+        }
+
+        var hasUnpaidCharges = await _context.Charges
+            .AsNoTracking()
+            .AnyAsync(c => c.MemberId == memberId && c.Status == ChargeStatus.UNPAID, cancellationToken);
+        if (hasUnpaidCharges)
+        {
+            throw new BusinessException("Bạn đang có khoản phí phạt chưa thanh toán", StatusCodes.Status402PaymentRequired);
+        }
+
+        var activeLoanStatuses = new[] { LoanItemStatus.BORROWED, LoanItemStatus.OVERDUE };
+
+        // Chặn cả sách đã chuyển trạng thái OVERDUE lẫn sách BORROWED bị quá hạn
+        var hasOverdueBooks = await _context.LoanItems
+            .AsNoTracking()
+            .AnyAsync(li => li.Loan.MemberId == memberId
+                            && (li.Status == LoanItemStatus.OVERDUE
+                                || (li.Status == LoanItemStatus.BORROWED && li.DueAt < nowUtc)),
+                      cancellationToken);
+        if (hasOverdueBooks)
+        {
+            throw new BusinessException("Bạn đang có sách mượn đã quá hạn chưa trả", StatusCodes.Status403Forbidden);
+        }
+
+        int maxAllowedBooks = isStaff ? 10 : 5;
+
+        var activeParentStatuses = new[]
+        {
         BorrowRequestStatus.PENDING,
         BorrowRequestStatus.APPROVED,
         BorrowRequestStatus.READY_FOR_PICKUP,
         BorrowRequestStatus.DELIVERING
     };
 
-    var inactiveItemStatuses = new[]
-    {
+        var inactiveItemStatuses = new[]
+        {
         BorrowRequestItemStatus.CANCELLED,
         BorrowRequestItemStatus.REJECTED,
         BorrowRequestItemStatus.EXPIRED
     };
 
-    var totalActiveBooksCount = await _context.BorrowRequestItems
-        .AsNoTracking()
-        .CountAsync(bri => bri.BorrowRequest.MemberId == memberId
-                           && activeParentStatuses.Contains(bri.BorrowRequest.Status)
-                           && !inactiveItemStatuses.Contains(bri.Status), cancellationToken)
-        + await _context.LoanItems
-        .AsNoTracking()
-        .CountAsync(li => li.Loan.MemberId == memberId
-                           && activeLoanStatuses.Contains(li.Status), cancellationToken);
-
-    var distinctResourceIds = request.ResourceIds.Distinct().ToList();
-    int incomingBooksCount = distinctResourceIds.Count;
-
-    if (totalActiveBooksCount + incomingBooksCount > maxAllowedBooks)
-    {
-        throw new BusinessException(
-            $"Yêu cầu thất bại. Tổng số sách đang mượn và đang đặt trước của bạn ({totalActiveBooksCount}) cộng với số lượng đăng ký mới ({incomingBooksCount}) vượt quá giới hạn tối đa cho phép là {maxAllowedBooks}.",
-            StatusCodes.Status403Forbidden);
-    }
-
-    foreach (var resourceId in distinctResourceIds)
-    {
-        var resource = await _context.Resources
+        var totalActiveBooksCount = await _context.BorrowRequestItems
             .AsNoTracking()
-            .FirstOrDefaultAsync(r => r.Id == resourceId && r.Status == ResourceStatus.ACTIVE, cancellationToken);
+            .CountAsync(bri => bri.BorrowRequest.MemberId == memberId
+                               && activeParentStatuses.Contains(bri.BorrowRequest.Status)
+                               && !inactiveItemStatuses.Contains(bri.Status), cancellationToken)
+            + await _context.LoanItems
+            .AsNoTracking()
+            .CountAsync(li => li.Loan.MemberId == memberId
+                               && activeLoanStatuses.Contains(li.Status), cancellationToken);
 
-        if (resource == null)
+        var distinctResourceIds = request.ResourceIds.Distinct().ToList();
+        int incomingBooksCount = distinctResourceIds.Count;
+
+        if (totalActiveBooksCount + incomingBooksCount > maxAllowedBooks)
         {
-            throw new BusinessException($"Tài liệu với ID {resourceId} không tồn tại hoặc đã ngừng cung cấp.");
+            throw new BusinessException(
+                $"Yêu cầu thất bại. Tổng số sách đang mượn và đang đặt trước của bạn ({totalActiveBooksCount}) cộng với số lượng đăng ký mới ({incomingBooksCount}) vượt quá giới hạn tối đa cho phép là {maxAllowedBooks}.",
+                StatusCodes.Status403Forbidden);
         }
 
-        var hasPendingRequest = await _context.BorrowRequestItems
-            .AsNoTracking()
-            .AnyAsync(bri => bri.BorrowRequest.MemberId == memberId
-                           && bri.ResourceId == resourceId
-                           && activeParentStatuses.Contains(bri.BorrowRequest.Status)
-                           && !inactiveItemStatuses.Contains(bri.Status), cancellationToken);
-
-        if (hasPendingRequest)
+        foreach (var resourceId in distinctResourceIds)
         {
-            throw new BusinessException($"Bạn đang có một yêu cầu chờ xử lý đối với tài liệu: \"{resource.Title}\". Không thể đặt trùng lặp.", StatusCodes.Status409Conflict);
+            var resource = await _context.Resources
+                .AsNoTracking()
+                .FirstOrDefaultAsync(r => r.Id == resourceId && r.Status == ResourceStatus.ACTIVE, cancellationToken);
+
+            if (resource == null)
+            {
+                throw new BusinessException($"Tài liệu với ID {resourceId} không tồn tại hoặc đã ngừng cung cấp.");
+            }
+
+            var hasPendingRequest = await _context.BorrowRequestItems
+                .AsNoTracking()
+                .AnyAsync(bri => bri.BorrowRequest.MemberId == memberId
+                               && bri.ResourceId == resourceId
+                               && activeParentStatuses.Contains(bri.BorrowRequest.Status)
+                               && !inactiveItemStatuses.Contains(bri.Status), cancellationToken);
+
+            if (hasPendingRequest)
+            {
+                throw new BusinessException($"Bạn đang có một yêu cầu chờ xử lý đối với tài liệu: \"{resource.Title}\". Không thể đặt trùng lặp.", StatusCodes.Status409Conflict);
+            }
+
+            // Chặn trùng lặp sách đang giữ (cả BORROWED lẫn OVERDUE)
+            var isAlreadyBorrowed = await _context.LoanItems
+                .AsNoTracking()
+                .AnyAsync(li => li.Loan.MemberId == memberId
+                               && li.LibraryItem.ResourceId == resourceId
+                               && activeLoanStatuses.Contains(li.Status), cancellationToken);
+
+            if (isAlreadyBorrowed)
+            {
+                throw new BusinessException($"Bạn đang mượn tài liệu: \"{resource.Title}\" và chưa hoàn trả. Không thể yêu cầu đặt thêm.", StatusCodes.Status409Conflict);
+            }
+
+            int availablePhysicalCount = await _context.LibraryItems
+                .AsNoTracking()
+                .CountAsync(li => li.ResourceId == resourceId
+                               && li.Status == LibraryItemStatus.AVAILABLE, cancellationToken);
+
+            int pendingRequestsCount = await _context.BorrowRequestItems
+                .AsNoTracking()
+                .CountAsync(bri => bri.ResourceId == resourceId
+                               && bri.LibraryItemId == null
+                               && activeParentStatuses.Contains(bri.BorrowRequest.Status)
+                               && !inactiveItemStatuses.Contains(bri.Status), cancellationToken);
+
+            int availableQuota = availablePhysicalCount - pendingRequestsCount;
+
+            if (availableQuota <= 0)
+            {
+                throw new BusinessException($"Tài liệu \"{resource.Title}\" hiện đã hết bản khả dụng trên hệ thống (Đang bảo trì hoặc đã có người đặt trước).", StatusCodes.Status400BadRequest);
+            }
         }
 
-        // Chặn trùng lặp sách đang giữ (cả BORROWED lẫn OVERDUE)
-        var isAlreadyBorrowed = await _context.LoanItems
-            .AsNoTracking()
-            .AnyAsync(li => li.Loan.MemberId == memberId
-                           && li.LibraryItem.ResourceId == resourceId
-                           && activeLoanStatuses.Contains(li.Status), cancellationToken);
+        var borrowRequestCode = GenerateRequestCode();
+        var borrowRequestId = Guid.NewGuid();
 
-        if (isAlreadyBorrowed)
+        var borrowRequest = new BorrowRequest
         {
-            throw new BusinessException($"Bạn đang mượn tài liệu: \"{resource.Title}\" và chưa hoàn trả. Không thể yêu cầu đặt thêm.", StatusCodes.Status409Conflict);
-        }
-
-        int availablePhysicalCount = await _context.LibraryItems
-            .AsNoTracking()
-            .CountAsync(li => li.ResourceId == resourceId
-                           && li.Status == LibraryItemStatus.AVAILABLE, cancellationToken);
-
-        int pendingRequestsCount = await _context.BorrowRequestItems
-            .AsNoTracking()
-            .CountAsync(bri => bri.ResourceId == resourceId
-                           && bri.LibraryItemId == null
-                           && activeParentStatuses.Contains(bri.BorrowRequest.Status)
-                           && !inactiveItemStatuses.Contains(bri.Status), cancellationToken);
-
-        int availableQuota = availablePhysicalCount - pendingRequestsCount;
-
-        if (availableQuota <= 0)
-        {
-            throw new BusinessException($"Tài liệu \"{resource.Title}\" hiện đã hết bản khả dụng trên hệ thống (Đang bảo trì hoặc đã có người đặt trước).", StatusCodes.Status400BadRequest);
-        }
-    }
-
-    var borrowRequestCode = GenerateRequestCode();
-    var borrowRequestId = Guid.NewGuid();
-
-    var borrowRequest = new BorrowRequest
-    {
-        Id = borrowRequestId,
-        MemberId = memberId,
-        RequestCode = borrowRequestCode,
-        RequestType = Enum.Parse<BorrowRequestType>(request.RequestType),
-        Status = BorrowRequestStatus.PENDING,
-        Note = request.Note,
-        CreatedAt = nowUtc,
-        UpdatedAt = nowUtc
-    };
-
-    foreach (var resourceId in distinctResourceIds)
-    {
-        borrowRequest.Items.Add(new BorrowRequestItem
-        {
-            Id = Guid.NewGuid(),
-            BorrowRequestId = borrowRequestId,
-            ResourceId = resourceId,
-            LibraryItemId = null,
-            Status = BorrowRequestItemStatus.PENDING,
-            CreatedAt = nowUtc,
-            UpdatedAt = nowUtc
-        });
-    }
-
-    if (request.RequestType == "DELIVERY")
-    {
-        var delivery = new Delivery
-        {
-            Id = Guid.NewGuid(),
-            BorrowRequestId = borrowRequestId,
-            Address = request.DeliveryAddress!,
-            RecipientName = userCardInfo.User.FullName,
-            RecipientPhone = request.RecipientPhone!,
-            Status = DeliveryStatus.PENDING,
+            Id = borrowRequestId,
+            MemberId = memberId,
+            RequestCode = borrowRequestCode,
+            RequestType = Enum.Parse<BorrowRequestType>(request.RequestType),
+            Status = BorrowRequestStatus.PENDING,
+            Note = request.Note,
             CreatedAt = nowUtc,
             UpdatedAt = nowUtc
         };
 
-        _context.Deliveries.Add(delivery);
+        foreach (var resourceId in distinctResourceIds)
+        {
+            borrowRequest.Items.Add(new BorrowRequestItem
+            {
+                Id = Guid.NewGuid(),
+                BorrowRequestId = borrowRequestId,
+                ResourceId = resourceId,
+                LibraryItemId = null,
+                Status = BorrowRequestItemStatus.PENDING,
+                CreatedAt = nowUtc,
+                UpdatedAt = nowUtc
+            });
+        }
+
+        if (request.RequestType == "DELIVERY")
+        {
+            var delivery = new Delivery
+            {
+                Id = Guid.NewGuid(),
+                BorrowRequestId = borrowRequestId,
+                Address = request.DeliveryAddress!,
+                RecipientName = userCardInfo.User.FullName,
+                RecipientPhone = request.RecipientPhone!,
+                Status = DeliveryStatus.PENDING,
+                CreatedAt = nowUtc,
+                UpdatedAt = nowUtc
+            };
+
+            _context.Deliveries.Add(delivery);
+        }
+
+        _context.BorrowRequests.Add(borrowRequest);
+        await _context.SaveChangesAsync(cancellationToken);
+
+        try
+        {
+            var methodLabel = request.RequestType == "DELIVERY" ? "Giao tận nơi" : "Nhận tại thư viện";
+            await _notificationService.SendToUsersAsync(
+                userIds: [userId],
+                title: $"Đã tiếp nhận yêu cầu mượn {borrowRequestCode}",
+                message: $"Yêu cầu mượn **{distinctResourceIds.Count} tài liệu** (mã `{borrowRequestCode}`, hình thức **{methodLabel}**) đã được gửi tới thủ thư.\n\nBạn có thể theo dõi trạng thái xử lý trong mục **Hoạt động mượn**.",
+                notificationType: NotificationTypes.Borrow,
+                actionUrl: NotificationLinks.BorrowManagement(NotificationLinks.BorrowTabs.Borrowed),
+                sendEmail: false,
+                cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Gửi thông báo tạo yêu cầu mượn {RequestCode} thất bại.", borrowRequestCode);
+        }
+
+        return new BorrowRequestResultResponse
+        {
+            Id = borrowRequestId,
+            RequestCode = borrowRequestCode,
+            RequestType = request.RequestType
+        };
     }
-
-    _context.BorrowRequests.Add(borrowRequest);
-    await _context.SaveChangesAsync(cancellationToken);
-
-    return new BorrowRequestResultResponse
-    {
-        Id = borrowRequestId,
-        RequestCode = borrowRequestCode,
-        RequestType = request.RequestType
-    };
-}
 
 
     private string GenerateRequestCode()
@@ -539,19 +616,29 @@ public class ReservationService : IReservationService
 
         if (isHistoryTab)
         {
-            query = query.Where(bri => requestStatuses.Contains(bri.BorrowRequest.Status) ||
-                                       bri.Status == BorrowRequestItemStatus.CANCELLED ||
-                                       bri.Status == BorrowRequestItemStatus.REJECTED ||
-                                       bri.Status == BorrowRequestItemStatus.COMPLETED); // Thêm trạng thái hoàn thành vào history
+            query = query.Where(bri =>
+                bri.Status != BorrowRequestItemStatus.COMPLETED
+                && (requestStatuses.Contains(bri.BorrowRequest.Status)
+                    || bri.Status == BorrowRequestItemStatus.CANCELLED
+                    || bri.Status == BorrowRequestItemStatus.REJECTED
+                    || bri.Status == BorrowRequestItemStatus.EXPIRED)
+                && !_context.LoanItems.Any(li =>
+                    li.Loan.BorrowRequestId == bri.BorrowRequestId
+                    && ((bri.LibraryItemId != null && li.LibraryItem.Id == bri.LibraryItemId.Value)
+                        || (bri.LibraryItemId == null && li.LibraryItem.ResourceId == bri.ResourceId))));
         }
         else
         {
-            // 🌟 ĐIỂM CHỐT SỬA LỖI TRÙNG LẶP: 
-            // Ở tab Đang xử lý, CHỈ LẤY những item CHƯA biến thành LoanItem (LibraryItemId == null hoặc Status != COMPLETED)
-            query = query.Where(bri => requestStatuses.Contains(bri.BorrowRequest.Status) &&
-                                       bri.Status != BorrowRequestItemStatus.CANCELLED &&
-                                       bri.Status != BorrowRequestItemStatus.REJECTED &&
-                                       bri.Status != BorrowRequestItemStatus.COMPLETED);
+            query = query.Where(bri =>
+                requestStatuses.Contains(bri.BorrowRequest.Status)
+                && bri.Status != BorrowRequestItemStatus.CANCELLED
+                && bri.Status != BorrowRequestItemStatus.REJECTED
+                && bri.Status != BorrowRequestItemStatus.EXPIRED
+                && bri.Status != BorrowRequestItemStatus.COMPLETED
+                && !_context.LoanItems.Any(li =>
+                    li.Loan.BorrowRequestId == bri.BorrowRequestId
+                    && ((bri.LibraryItemId != null && li.LibraryItem.Id == bri.LibraryItemId.Value)
+                        || (bri.LibraryItemId == null && li.LibraryItem.ResourceId == bri.ResourceId))));
         }
 
         var requestItems = await query

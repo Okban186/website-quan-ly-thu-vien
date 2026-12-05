@@ -1,5 +1,6 @@
 @using System.Security.Claims
 @using Markdig
+@using WebsiteQuanLyThuVien.Common
 @using WebsiteQuanLyThuVien.DTOs.ViewModels
 @model ResourceDetailViewModel
 
@@ -238,7 +239,7 @@
                 <!-- Khung chứa nội dung -->
                 <div id="descContainer"
                      class="prose prose-sm max-w-none text-slate-600 leading-relaxed max-h-32 overflow-hidden transition-all duration-300 relative">
-                    @Html.Raw(Markdown.ToHtml(Model.Description ?? ""))
+                    @Html.Raw(SafeMarkDownRerender.ToSafeHtml(Model.Description ?? ""))
 
                     <!-- Hiệu ứng mờ dần ở đáy (Ẩn mặc định, JS sẽ bật lên nếu nội dung dài) -->
                     <div id="descGradient"

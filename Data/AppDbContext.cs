@@ -105,7 +105,7 @@ public class ApplicationDbContext : DbContext
             entity.ToTable("storage_files");
 
             entity.HasKey(x => x.Id).HasName("PK_storage_files");
-            entity.Property(x => x.Id).HasDefaultValueSql("NEWSEQUENTIALID()").ValueGeneratedOnAdd();
+            entity.Property(x => x.Id).HasDefaultValueSql("NEWID()").ValueGeneratedOnAdd();
             entity.Property(x => x.ContentType).HasColumnName("content_type").HasMaxLength(100);
             entity.Property(x => x.FileSize).HasColumnName("file_size");
             entity.Property(x => x.ObjectKey).HasColumnName("object_key").HasMaxLength(500).IsRequired();
@@ -122,7 +122,7 @@ public class ApplicationDbContext : DbContext
             entity.ToTable("users");
 
             entity.HasKey(x => x.Id).HasName("PK_users");
-            entity.Property(x => x.Id).HasDefaultValueSql("NEWSEQUENTIALID()").ValueGeneratedOnAdd();
+            entity.Property(x => x.Id).HasDefaultValueSql("NEWID()").ValueGeneratedOnAdd();
             entity.Property(x => x.Username).HasColumnName("username").HasMaxLength(100).IsRequired();
             entity.Property(x => x.Email).HasColumnName("email").HasMaxLength(255).IsRequired();
             entity.Property(x => x.PasswordHash).HasColumnName("password_hash").HasMaxLength(500).IsRequired();
@@ -152,7 +152,7 @@ public class ApplicationDbContext : DbContext
             entity.ToTable("roles");
 
             entity.HasKey(x => x.Id).HasName("PK_roles");
-            entity.Property(x => x.Id).HasDefaultValueSql("NEWSEQUENTIALID()").ValueGeneratedOnAdd();
+            entity.Property(x => x.Id).HasDefaultValueSql("NEWID()").ValueGeneratedOnAdd();
             entity.Property(x => x.Name).HasColumnName("name").HasMaxLength(100).IsRequired();
             entity.Property(x => x.Description).HasColumnName("description").HasMaxLength(500);
 
@@ -183,7 +183,7 @@ public class ApplicationDbContext : DbContext
             entity.ToTable("staff");
 
             entity.HasKey(x => x.Id).HasName("PK_staff");
-            entity.Property(x => x.Id).HasDefaultValueSql("NEWSEQUENTIALID()").ValueGeneratedOnAdd();
+            entity.Property(x => x.Id).HasDefaultValueSql("NEWID()").ValueGeneratedOnAdd();
             entity.Property(x => x.UserId).HasColumnName("user_id");
             entity.Property(x => x.EmployeeCode).HasColumnName("employee_code").HasMaxLength(50).IsRequired();
             entity.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("datetime2").HasDefaultValueSql("SYSUTCDATETIME()");
@@ -203,7 +203,7 @@ public class ApplicationDbContext : DbContext
             entity.ToTable("library_members");
 
             entity.HasKey(x => x.Id).HasName("PK_library_members");
-            entity.Property(x => x.Id).HasDefaultValueSql("NEWSEQUENTIALID()").ValueGeneratedOnAdd();
+            entity.Property(x => x.Id).HasDefaultValueSql("NEWID()").ValueGeneratedOnAdd();
             entity.Property(x => x.UserId).HasColumnName("user_id");
             entity.Property(x => x.MembershipStatus).HasColumnName("membership_status").HasMaxLength(30).HasConversion<string>().HasDefaultValue(LibraryMembershipStatus.ACTIVE);
             entity.Property(x => x.RegisteredAt).HasColumnName("registered_at").HasColumnType("datetime2").HasDefaultValueSql("SYSUTCDATETIME()");
@@ -220,7 +220,7 @@ public class ApplicationDbContext : DbContext
             entity.ToTable("library_cards");
 
             entity.HasKey(x => x.Id).HasName("PK_library_cards");
-            entity.Property(x => x.Id).HasDefaultValueSql("NEWSEQUENTIALID()").ValueGeneratedOnAdd();
+            entity.Property(x => x.Id).HasDefaultValueSql("NEWID()").ValueGeneratedOnAdd();
             entity.Property(x => x.MemberId).HasColumnName("member_id");
             entity.Property(x => x.CardNumber).HasColumnName("card_number").HasMaxLength(50).IsRequired();
             entity.Property(x => x.IssuedAt).HasColumnName("issued_at").HasColumnType("datetime2(7)");
@@ -248,7 +248,7 @@ public class ApplicationDbContext : DbContext
 
             entity.Property(x => x.Id)
                 .HasColumnName("id")
-                .HasDefaultValueSql("NEWSEQUENTIALID()")
+                .HasDefaultValueSql("NEWID()")
                 .ValueGeneratedOnAdd();
 
             entity.Property(x => x.StorageFileId)
@@ -336,7 +336,7 @@ public class ApplicationDbContext : DbContext
             entity.ToTable("resources");
 
             entity.HasKey(x => x.Id).HasName("PK_resources");
-            entity.Property(x => x.Id).HasDefaultValueSql("NEWSEQUENTIALID()").ValueGeneratedOnAdd();
+            entity.Property(x => x.Id).HasDefaultValueSql("NEWID()").ValueGeneratedOnAdd();
             entity.Property(x => x.Isbn).HasColumnName("isbn").HasMaxLength(20);
             entity.Property(x => x.Title).HasColumnName("title").HasMaxLength(500).IsRequired();
             entity.Property(x => x.Description).HasColumnName("description");
@@ -371,7 +371,7 @@ public class ApplicationDbContext : DbContext
             entity.ToTable("library_items");
 
             entity.HasKey(x => x.Id).HasName("PK_library_items");
-            entity.Property(x => x.Id).HasDefaultValueSql("NEWSEQUENTIALID()").ValueGeneratedOnAdd();
+            entity.Property(x => x.Id).HasDefaultValueSql("NEWID()").ValueGeneratedOnAdd();
             entity.Property(x => x.ResourceId).HasColumnName("resource_id");
             entity.Property(x => x.LocationId).HasColumnName("location_id");
             entity.Property(x => x.Barcode).HasColumnName("barcode").HasMaxLength(100).IsRequired();
@@ -406,7 +406,7 @@ public class ApplicationDbContext : DbContext
             entity.ToTable("borrow_requests");
 
             entity.HasKey(x => x.Id).HasName("PK_borrow_requests");
-            entity.Property(x => x.Id).HasDefaultValueSql("NEWSEQUENTIALID()").ValueGeneratedOnAdd();
+            entity.Property(x => x.Id).HasDefaultValueSql("NEWID()").ValueGeneratedOnAdd();
             entity.Property(x => x.MemberId).HasColumnName("member_id");
             entity.Property(x => x.RequestType).HasColumnName("request_type").HasMaxLength(20).HasConversion<string>().IsRequired();
             entity.Property(x => x.Status).HasColumnName("status").HasMaxLength(30).HasConversion<string>().HasDefaultValue(BorrowRequestStatus.PENDING);
@@ -438,7 +438,7 @@ public class ApplicationDbContext : DbContext
             entity.ToTable("borrow_request_items");
 
             entity.HasKey(x => x.Id).HasName("PK_borrow_request_items");
-            entity.Property(x => x.Id).HasDefaultValueSql("NEWSEQUENTIALID()").ValueGeneratedOnAdd();
+            entity.Property(x => x.Id).HasDefaultValueSql("NEWID()").ValueGeneratedOnAdd();
             entity.Property(x => x.BorrowRequestId).HasColumnName("borrow_request_id");
             entity.Property(x => x.ResourceId).HasColumnName("resource_id");
             entity.Property(x => x.LibraryItemId).HasColumnName("library_item_id");
@@ -469,7 +469,7 @@ public class ApplicationDbContext : DbContext
             entity.ToTable("deliveries");
 
             entity.HasKey(x => x.Id).HasName("PK_deliveries");
-            entity.Property(x => x.Id).HasDefaultValueSql("NEWSEQUENTIALID()").ValueGeneratedOnAdd();
+            entity.Property(x => x.Id).HasDefaultValueSql("NEWID()").ValueGeneratedOnAdd();
             entity.Property(x => x.BorrowRequestId).HasColumnName("borrow_request_id");
             entity.Property(x => x.Address).HasColumnName("address").HasMaxLength(500).IsRequired();
             entity.Property(x => x.RecipientName).HasColumnName("recipient_name").HasMaxLength(255).IsRequired();
@@ -493,7 +493,7 @@ public class ApplicationDbContext : DbContext
             entity.ToTable("loans");
 
             entity.HasKey(x => x.Id).HasName("PK_loans");
-            entity.Property(x => x.Id).HasDefaultValueSql("NEWSEQUENTIALID()").ValueGeneratedOnAdd();
+            entity.Property(x => x.Id).HasDefaultValueSql("NEWID()").ValueGeneratedOnAdd();
             entity.Property(x => x.MemberId).HasColumnName("member_id");
             entity.Property(x => x.BorrowRequestId).HasColumnName("borrow_request_id");
             entity.Property(x => x.CreatedBy).HasColumnName("created_by");
@@ -521,7 +521,7 @@ public class ApplicationDbContext : DbContext
             entity.ToTable("loan_items");
 
             entity.HasKey(x => x.Id).HasName("PK_loan_items");
-            entity.Property(x => x.Id).HasDefaultValueSql("NEWSEQUENTIALID()").ValueGeneratedOnAdd();
+            entity.Property(x => x.Id).HasDefaultValueSql("NEWID()").ValueGeneratedOnAdd();
             entity.Property(x => x.LoanId).HasColumnName("loan_id");
             entity.Property(x => x.LibraryItemId).HasColumnName("library_item_id");
             entity.Property(x => x.DueAt).HasColumnName("due_at").HasColumnType("datetime2(7)");
@@ -549,7 +549,7 @@ public class ApplicationDbContext : DbContext
             entity.ToTable("loan_renewals");
 
             entity.HasKey(x => x.Id).HasName("PK_loan_renewals");
-            entity.Property(x => x.Id).HasDefaultValueSql("NEWSEQUENTIALID()").ValueGeneratedOnAdd();
+            entity.Property(x => x.Id).HasDefaultValueSql("NEWID()").ValueGeneratedOnAdd();
             entity.Property(x => x.LoanItemId).HasColumnName("loan_item_id");
             entity.Property(x => x.OldDueAt).HasColumnName("old_due_at").HasColumnType("datetime2(7)");
             entity.Property(x => x.NewDueAt).HasColumnName("new_due_at").HasColumnType("datetime2(7)");
@@ -568,7 +568,7 @@ public class ApplicationDbContext : DbContext
             entity.ToTable("charges");
 
             entity.HasKey(x => x.Id).HasName("PK_charges");
-            entity.Property(x => x.Id).HasDefaultValueSql("NEWSEQUENTIALID()").ValueGeneratedOnAdd();
+            entity.Property(x => x.Id).HasDefaultValueSql("NEWID()").ValueGeneratedOnAdd();
             entity.Property(x => x.MemberId).HasColumnName("member_id");
             entity.Property(x => x.LoanItemId).HasColumnName("loan_item_id");
             entity.Property(x => x.ChargeTypeId).HasColumnName("charge_type_id");
@@ -600,7 +600,7 @@ public class ApplicationDbContext : DbContext
             entity.ToTable("payment_transactions");
 
             entity.HasKey(x => x.Id).HasName("PK_payment_transactions");
-            entity.Property(x => x.Id).HasDefaultValueSql("NEWSEQUENTIALID()").ValueGeneratedOnAdd();
+            entity.Property(x => x.Id).HasDefaultValueSql("NEWID()").ValueGeneratedOnAdd();
             entity.Property(x => x.MemberId).HasColumnName("member_id");
             entity.Property(x => x.TransactionCode).HasColumnName("transaction_code").HasMaxLength(100).IsRequired();
             entity.Property(x => x.PaymentMethod).HasColumnName("payment_method").HasMaxLength(30).HasConversion<string>().HasDefaultValue(PaymentMethod.ONLINE_PAYMENT);
@@ -637,7 +637,7 @@ public class ApplicationDbContext : DbContext
             entity.ToTable("payment_items");
 
             entity.HasKey(x => x.Id).HasName("PK_payment_items");
-            entity.Property(x => x.Id).HasDefaultValueSql("NEWSEQUENTIALID()").ValueGeneratedOnAdd();
+            entity.Property(x => x.Id).HasDefaultValueSql("NEWID()").ValueGeneratedOnAdd();
             entity.Property(x => x.PaymentId).HasColumnName("payment_id");
             entity.Property(x => x.ChargeId).HasColumnName("charge_id");
             entity.Property(x => x.Amount).HasColumnName("amount").HasPrecision(12, 2);
@@ -660,7 +660,7 @@ public class ApplicationDbContext : DbContext
             entity.ToTable("card_registrations");
 
             entity.HasKey(x => x.Id).HasName("PK_card_registrations");
-            entity.Property(x => x.Id).HasDefaultValueSql("NEWSEQUENTIALID()").ValueGeneratedOnAdd();
+            entity.Property(x => x.Id).HasDefaultValueSql("NEWID()").ValueGeneratedOnAdd();
 
             // Missing foreign key mappings added here
             entity.Property(x => x.UserId).HasColumnName("user_id");
@@ -716,7 +716,7 @@ public class ApplicationDbContext : DbContext
             entity.ToTable("resource_images");
 
             entity.HasKey(x => x.Id).HasName("PK_resource_images");
-            entity.Property(x => x.Id).HasDefaultValueSql("NEWSEQUENTIALID()").ValueGeneratedOnAdd();
+            entity.Property(x => x.Id).HasDefaultValueSql("NEWID()").ValueGeneratedOnAdd();
             entity.Property(x => x.ResourceId).HasColumnName("resource_id");
             entity.Property(x => x.DisplayOrder).HasColumnName("display_order");
             entity.Property(x => x.FileId).HasColumnName("file_id");
@@ -738,7 +738,7 @@ public class ApplicationDbContext : DbContext
             entity.ToTable("digital_resources");
 
             entity.HasKey(x => x.Id).HasName("PK_digital_resources");
-            entity.Property(x => x.Id).HasDefaultValueSql("NEWSEQUENTIALID()").ValueGeneratedOnAdd();
+            entity.Property(x => x.Id).HasDefaultValueSql("NEWID()").ValueGeneratedOnAdd();
             entity.Property(x => x.ResourceId).HasColumnName("resource_id");
             entity.Property(x => x.FileId).HasColumnName("file_id");
             entity.Property(x => x.DisplayOrder).HasColumnName("display_order").HasDefaultValue(1);
@@ -770,10 +770,11 @@ public class ApplicationDbContext : DbContext
             entity.ToTable("notifications");
 
             entity.HasKey(x => x.Id).HasName("PK_notifications");
-            entity.Property(x => x.Id).HasDefaultValueSql("NEWSEQUENTIALID()").ValueGeneratedOnAdd();
+            entity.Property(x => x.Id).HasColumnName("id").HasDefaultValueSql("NEWID()").ValueGeneratedNever();
             entity.Property(x => x.Title).HasColumnName("title").HasMaxLength(255).IsRequired();
-            entity.Property(x => x.Message).HasColumnName("message").HasMaxLength(1000).IsRequired();
+            entity.Property(x => x.Message).HasColumnName("message").HasColumnType("nvarchar(max)").IsRequired();
             entity.Property(x => x.NotificationType).HasColumnName("notification_type").HasMaxLength(50);
+            entity.Property(x => x.ActionUrl).HasColumnName("action_url").HasMaxLength(500);
             entity.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("datetime2(7)").HasDefaultValueSql("SYSUTCDATETIME()");
         });
     }
@@ -806,7 +807,7 @@ public class ApplicationDbContext : DbContext
             entity.ToTable("copy_issues");
 
             entity.HasKey(x => x.Id).HasName("PK_copy_issues");
-            entity.Property(x => x.Id).HasDefaultValueSql("NEWSEQUENTIALID()").ValueGeneratedOnAdd();
+            entity.Property(x => x.Id).HasDefaultValueSql("NEWID()").ValueGeneratedOnAdd();
             entity.Property(x => x.LibraryItemId).HasColumnName("library_item_id");
             entity.Property(x => x.LoanItemId).HasColumnName("loan_item_id");
             entity.Property(x => x.ReportedBy).HasColumnName("reported_by");
@@ -836,7 +837,7 @@ public class ApplicationDbContext : DbContext
             entity.ToTable("library_item_status_history");
 
             entity.HasKey(x => x.Id).HasName("PK_library_item_status_history");
-            entity.Property(x => x.Id).HasDefaultValueSql("NEWSEQUENTIALID()").ValueGeneratedOnAdd();
+            entity.Property(x => x.Id).HasDefaultValueSql("NEWID()").ValueGeneratedOnAdd();
             entity.Property(x => x.LibraryItemId).HasColumnName("library_item_id");
             entity.Property(x => x.ChangedBy).HasColumnName("changed_by");
             entity.Property(x => x.OldStatus).HasColumnName("old_status").HasMaxLength(20).HasConversion<string>();
@@ -858,7 +859,7 @@ public class ApplicationDbContext : DbContext
             entity.ToTable("upload_sessions");
 
             entity.HasKey(x => x.Id).HasName("PK_upload_sessions");
-            entity.Property(x => x.Id).HasDefaultValueSql("NEWSEQUENTIALID()").ValueGeneratedOnAdd();
+            entity.Property(x => x.Id).HasDefaultValueSql("NEWID()").ValueGeneratedOnAdd();
             entity.Property(x => x.UserId).HasColumnName("user_id");
             entity.Property(x => x.CardRegistrationId).HasColumnName("card_registration_id");
             entity.Property(x => x.ObjectKey).HasColumnName("object_key").HasMaxLength(500);
@@ -889,7 +890,7 @@ public class ApplicationDbContext : DbContext
                 .HasName("PK_refresh_tokens");
 
             entity.Property(x => x.Id)
-                .HasDefaultValueSql("NEWSEQUENTIALID()")
+                .HasDefaultValueSql("NEWID()")
                 .ValueGeneratedOnAdd();
 
             entity.Property(x => x.UserId)
@@ -959,7 +960,7 @@ public class ApplicationDbContext : DbContext
             entity.ToTable("revoked_tokens");
 
             entity.HasKey(x => x.Id).HasName("PK_revoked_tokens");
-            entity.Property(x => x.Id).HasDefaultValueSql("NEWSEQUENTIALID()").ValueGeneratedOnAdd();
+            entity.Property(x => x.Id).HasDefaultValueSql("NEWID()").ValueGeneratedOnAdd();
             entity.Property(x => x.UserId).HasColumnName("user_id");
             entity.Property(x => x.Jti).HasColumnName("jti").IsRequired();
             entity.Property(x => x.ExpiresAt).HasColumnName("expires_at").HasColumnType("datetime2(7)");
@@ -979,7 +980,7 @@ public class ApplicationDbContext : DbContext
             entity.ToTable("categories");
 
             entity.HasKey(x => x.Id).HasName("PK_categories");
-            entity.Property(x => x.Id).HasDefaultValueSql("NEWSEQUENTIALID()").ValueGeneratedOnAdd();
+            entity.Property(x => x.Id).HasDefaultValueSql("NEWID()").ValueGeneratedOnAdd();
             entity.Property(x => x.Name).HasColumnName("name").HasMaxLength(150).IsRequired();
             entity.Property(x => x.Description).HasColumnName("description").HasMaxLength(500);
             entity.Property(x => x.DisplayOrder).HasColumnName("display_order").HasDefaultValue(0);
@@ -1015,7 +1016,7 @@ public class ApplicationDbContext : DbContext
             entity.ToTable("authors");
 
             entity.HasKey(x => x.Id).HasName("PK_authors");
-            entity.Property(x => x.Id).HasDefaultValueSql("NEWSEQUENTIALID()").ValueGeneratedOnAdd();
+            entity.Property(x => x.Id).HasDefaultValueSql("NEWID()").ValueGeneratedOnAdd();
             entity.Property(x => x.Name).HasColumnName("name").HasMaxLength(255).IsRequired();
             entity.Property(x => x.Biography).HasColumnName("biography");
             entity.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("datetime2(7)").HasDefaultValueSql("SYSUTCDATETIME()");
@@ -1048,7 +1049,7 @@ public class ApplicationDbContext : DbContext
             entity.ToTable("publishers");
 
             entity.HasKey(x => x.Id).HasName("PK_publishers");
-            entity.Property(x => x.Id).HasDefaultValueSql("NEWSEQUENTIALID()").ValueGeneratedOnAdd();
+            entity.Property(x => x.Id).HasDefaultValueSql("NEWID()").ValueGeneratedOnAdd();
             entity.Property(x => x.Name).HasColumnName("name").HasMaxLength(255).IsRequired();
             entity.Property(x => x.Address).HasColumnName("address").HasMaxLength(500);
             entity.Property(x => x.Phone).HasColumnName("phone").HasMaxLength(30);
@@ -1067,7 +1068,7 @@ public class ApplicationDbContext : DbContext
             entity.ToTable("locations");
 
             entity.HasKey(x => x.Id).HasName("PK_locations");
-            entity.Property(x => x.Id).HasDefaultValueSql("NEWSEQUENTIALID()").ValueGeneratedOnAdd();
+            entity.Property(x => x.Id).HasDefaultValueSql("NEWID()").ValueGeneratedOnAdd();
             entity.Property(x => x.Name).HasColumnName("name").HasMaxLength(255).IsRequired();
             entity.Property(x => x.Description).HasColumnName("description").HasMaxLength(500);
             entity.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("datetime2(7)").HasDefaultValueSql("SYSUTCDATETIME()");
@@ -1084,7 +1085,7 @@ public class ApplicationDbContext : DbContext
             entity.ToTable("document_types");
 
             entity.HasKey(x => x.Id).HasName("PK_document_types");
-            entity.Property(x => x.Id).HasDefaultValueSql("NEWSEQUENTIALID()").ValueGeneratedOnAdd();
+            entity.Property(x => x.Id).HasDefaultValueSql("NEWID()").ValueGeneratedOnAdd();
             entity.Property(x => x.Name).HasColumnName("name").HasMaxLength(150).IsRequired();
             entity.Property(x => x.Description).HasColumnName("description").HasMaxLength(500);
             entity.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("datetime2(7)").HasDefaultValueSql("SYSUTCDATETIME()");
@@ -1105,7 +1106,7 @@ public class ApplicationDbContext : DbContext
 
                 entity.Property(e => e.Id)
                     .HasColumnName("id")
-                    .HasDefaultValueSql("NEWSEQUENTIALID()");
+                    .HasDefaultValueSql("NEWID()");
 
                 entity.Property(e => e.Code)
                     .HasColumnName("code")

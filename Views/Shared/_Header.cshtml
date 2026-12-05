@@ -1,4 +1,6 @@
 @using System.Security.Claims
+@using WebsiteQuanLyThuVien.Services
+@inject INotificationService NotifService
 @{
     var userId = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
                  ?? User.FindFirst("sub")?.Value;
@@ -26,6 +28,15 @@
 
     bool isOnlyAdmin = userRoles.Count == 1 &&
                        userRoles[0].Equals("ADMIN", StringComparison.OrdinalIgnoreCase);
+
+    int unreadCount = 0;
+    if (User.Identity?.IsAuthenticated == true &&
+        Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var currentUserId))
+    {
+        unreadCount = await NotifService.GetUnreadCountAsync(currentUserId);
+    }
+    var hasUnread = unreadCount > 0;
+    var badgeText = unreadCount > 99 ? "99+" : unreadCount.ToString();
 
 
 }
@@ -100,7 +111,7 @@
                     <div id="logged-in-actions" class="flex items-center gap-3">
 
                      
-                        <div class="relative" id="notif-container">
+                        <div class="relative" id="notif-container" data-initial-unread="@unreadCount">
 
                             <button id="btn-notifications-toggle" type="button" class="relative p-2 rounded-full
                                 text-slate-600
@@ -119,11 +130,11 @@
 
                                 </svg>
 
-                                @* <span id="notif-badge" class="absolute top-1 right-1
-                                    w-2.5 h-2.5
-                                    bg-rose-500 rounded-full
-                                    ring-2 ring-white">
-                                </span> *@
+                                <span id="notif-badge" class="hidden absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1
+                                    flex items-center justify-center rounded-full
+                                    bg-rose-500 text-white text-[10px] font-bold leading-none ring-2 ring-white">
+                                    @unreadCount
+                                </span>
 
                             </button>
 
@@ -151,7 +162,7 @@
                                             px-2 py-0.5
                                             rounded-full font-medium
                                             whitespace-nowrap">
-                                            0 mới
+                                            0
                                         </span>
 
                                     </div>
@@ -160,7 +171,7 @@
                                         hover:text-blue-800
                                         font-medium
                                         whitespace-nowrap">
-                                        Đã đọc tất cả
+                                        Đọc tất cả
                                     </button>
 
                                 </div>
