@@ -481,7 +481,8 @@ function openDetailModal(itemKey) {
     const activeLoan = isActiveLoanItem(item);
     const pastLoan = isPastLoanItem(item);
     const hasLoan = activeLoan || pastLoan;
-    const isDelivery = (item.method || '').trim().toLowerCase() === 'giao tận nơi';
+    // const isDelivery = (item.method || '').trim().toLowerCase() === 'giao tận nơi';
+    const isDelivery = false
 
     const coverEl = document.getElementById('det-cover');
     if (coverEl) coverEl.src = item.coverUrl || '/images/default-cover.jpg';

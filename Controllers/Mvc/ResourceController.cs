@@ -37,7 +37,7 @@ public class ResourceController : Controller
             userId = parsedUserId;
         }
 
-        ResourceDetailViewModel viewModel = await _resourceService.getResourceDetail(userId, id);
+        ResourceDetailViewModel? viewModel = await _resourceService.GetResourceDetailAsync(userId, id);
 
         if (viewModel == null)
             throw new BusinessException("Khong tim thay", StatusCodes.Status404NotFound);

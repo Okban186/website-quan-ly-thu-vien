@@ -43,13 +43,13 @@ public class ResourceService : IResourceService
 
         return result;
     }
-
-    public async Task<ResourceDetailViewModel?> getResourceDetail(Guid? userId, string id, CancellationToken cancellationToken = default)
+    public async Task<ResourceDetailViewModel?> GetResourceDetailAsync(Guid? userId, string id, CancellationToken cancellationToken = default)
     {
         if (!Guid.TryParse(id, out Guid fid))
             return null;
 
         var resource = await _context.Resources
+            .AsNoTracking()
             .Include(c => c.ResourceCategories)
                 .ThenInclude(rc => rc.Category)
             .Include(au => au.ResourceAuthors)
@@ -62,84 +62,123 @@ public class ResourceService : IResourceService
             return null;
 
         var resourceImages = await _context.ResourceImages
+            .AsNoTracking()
             .Include(r => r.File)
             .Where(ri => ri.ResourceId == fid)
+            .OrderByDescending(ri => ri.IsPrimary)
+            .ThenBy(ri => ri.DisplayOrder)
             .ToListAsync(cancellationToken);
 
-        List<ResourceDetailViewModel.ImageResourceItem> Images =
-            (await Task.WhenAll(resourceImages.Select(async ri =>
-                new ResourceDetailViewModel.ImageResourceItem(
-                    await _fileStorageService.CreatePublicGetUrlAsync(ri.File.ObjectKey),
-                    ri.DisplayOrder,
-                    ri.IsPrimary
-                )
-            ))).ToList();
+        var images = (await Task.WhenAll(resourceImages.Select(async ri =>
+            new ResourceDetailViewModel.ImageResourceItem(
+                await _fileStorageService.CreatePublicGetUrlAsync(ri.File.ObjectKey),
+                ri.DisplayOrder,
+                ri.IsPrimary
+            )
+        ))).ToList();
 
-        List<string> categoryNames = resource.ResourceCategories
+        var categoryNames = resource.ResourceCategories
             .Select(rc => rc.Category.Name)
             .ToList();
 
-        List<string> authorNames = resource.ResourceAuthors
+        var authorNames = resource.ResourceAuthors
             .Select(ra => ra.Author.Name)
             .ToList();
 
         int totalCopies = await _context.LibraryItems
+            .AsNoTracking()
             .CountAsync(lb => lb.ResourceId == fid, cancellationToken);
 
-        var memberId = await _context.LibraryMembers
-        .Where(m => m.UserId == userId)
-        .Select(m => m.Id)
-        .FirstOrDefaultAsync(cancellationToken);
+        int rawAvailableCopies = await _context.LibraryItems
+            .AsNoTracking()
+            .CountAsync(lb => lb.ResourceId == fid && lb.Status == LibraryItemStatus.AVAILABLE, cancellationToken);
 
-        bool isInCart = userId == null ? false : await _context.BorrowCartItems
-            .AnyAsync(bc => bc.MemberId == memberId && bc.ResourceId == resource.Id);
-
-        var phone = "";
-        var address = "";
-        bool isBorrowing = false;
-        if (userId != null)
+        var activeRequestStatuses = new[]
         {
-            var dynam = await _context.Users.Where(u => u.Id == userId).Select(u => new { u.Phone, u.Address }).FirstOrDefaultAsync();
-
-            phone = dynam?.Phone ?? "";
-            address = dynam?.Address ?? "";
-
-
-            if (userId.HasValue)
-            {
-                var activeStatuses = new[] {
         BorrowRequestStatus.PENDING,
         BorrowRequestStatus.APPROVED,
         BorrowRequestStatus.READY_FOR_PICKUP,
         BorrowRequestStatus.DELIVERING
     };
 
-                // Kiểm tra xem user có đang có request chờ xử lý/đang mượn đối với tài liệu này không
+        var finalizedItemStatuses = new[]
+        {
+        BorrowRequestItemStatus.CANCELLED,
+        BorrowRequestItemStatus.REJECTED,
+        BorrowRequestItemStatus.EXPIRED,
+        BorrowRequestItemStatus.COMPLETED
+    };
+
+        var activeLoanStatuses = new[]
+        {
+        LoanItemStatus.BORROWED,
+        LoanItemStatus.OVERDUE
+    };
+
+        // Trừ đi các yêu cầu đang chờ chưa gán bản sao để khớp số lượng khả dụng thực tế khi đặt
+        int unassignedPendingCount = await _context.BorrowRequestItems
+            .AsNoTracking()
+            .CountAsync(bri => bri.ResourceId == fid
+                               && bri.LibraryItemId == null
+                               && activeRequestStatuses.Contains(bri.BorrowRequest.Status)
+                               && !finalizedItemStatuses.Contains(bri.Status),
+                      cancellationToken);
+
+        int availableCopies = Math.Max(0, rawAvailableCopies - unassignedPendingCount);
+
+        var phone = "";
+        var address = "";
+        bool isInCart = false;
+        bool isBorrowing = false;
+
+        if (userId.HasValue)
+        {
+            var userProfile = await _context.Users
+                .AsNoTracking()
+                .Where(u => u.Id == userId.Value)
+                .Select(u => new
+                {
+                    u.Phone,
+                    u.Address,
+                    MemberId = u.LibraryMember != null ? (Guid?)u.LibraryMember.Id : null
+                })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            phone = userProfile?.Phone ?? "";
+            address = userProfile?.Address ?? "";
+
+            if (userProfile?.MemberId.HasValue == true)
+            {
+                Guid memberId = userProfile.MemberId.Value;
+
+                isInCart = await _context.BorrowCartItems
+                    .AsNoTracking()
+                    .AnyAsync(bc => bc.MemberId == memberId && bc.ResourceId == fid, cancellationToken);
+
                 bool hasActiveRequest = await _context.BorrowRequestItems
-                    .Include(bri => bri.BorrowRequest)
+                    .AsNoTracking()
                     .AnyAsync(bri => bri.BorrowRequest.MemberId == memberId
-                                  && bri.ResourceId == fid
-                                  && activeStatuses.Contains(bri.BorrowRequest.Status));
+                                   && bri.ResourceId == fid
+                                   && activeRequestStatuses.Contains(bri.BorrowRequest.Status)
+                                   && !finalizedItemStatuses.Contains(bri.Status),
+                              cancellationToken);
 
                 bool hasActiveLoan = await _context.LoanItems
-                    .Include(li => li.Loan)
-                    .Include(li => li.LibraryItem)
+                    .AsNoTracking()
                     .AnyAsync(li => li.Loan.MemberId == memberId
-                                 && li.LibraryItem.ResourceId == fid
-                                 && li.Loan.Status == LoanStatus.ACTIVE
-                                 && li.Status == LoanItemStatus.BORROWED);
+                                   && li.LibraryItem.ResourceId == fid
+                                   && activeLoanStatuses.Contains(li.Status),
+                              cancellationToken);
 
                 isBorrowing = hasActiveRequest || hasActiveLoan;
             }
         }
 
-        int availableCopies = await _context.LibraryItems.CountAsync(lb => lb.ResourceId == fid && lb.Status == LibraryItemStatus.AVAILABLE, cancellationToken);
-
         return new ResourceDetailViewModel
         {
             Id = resource.Id,
             Title = resource.Title,
-            Images = Images,
+            Images = images,
             Phone = phone,
             Address = address,
             PhysicalDescription = resource.PhysicalDescription!,
@@ -155,8 +194,6 @@ public class ResourceService : IResourceService
             TotalCopies = totalCopies,
             IsBorrowing = isBorrowing
         };
-
-
     }
 
     public async Task<ResourceCopiesResponse?> GetResourceCopiesAsync(Guid resourceId, int page = 1, int pageSize = 5, CancellationToken cancellationToken = default)
@@ -301,4 +338,6 @@ public class ResourceService : IResourceService
 
         return new ResourceSuggestionResponse { Items = suggestions.ToList() };
     }
+
+
 }
