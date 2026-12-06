@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http;
 using WebsiteQuanLyThuVien.DTOs.Requests;
 using WebsiteQuanLyThuVien.DTOs.Responses;
 
@@ -10,6 +11,17 @@ public interface IPaymentService
         CreateVnpayPaymentRequest request,
         string clientIp,
         string fallbackReturnUrl,
+        CancellationToken cancellationToken = default);
+
+    Task<CreateVnpayPaymentResponse> CreateVnpayCardRenewalPaymentAsync(
+        Guid userId,
+        string clientIp,
+        string fallbackReturnUrl,
+        CancellationToken cancellationToken = default);
+
+    Task<PaymentStatusResponse> GetPaymentStatusAsync(
+        Guid userId,
+        string transactionCode,
         CancellationToken cancellationToken = default);
 
     Task<VnpayCallbackResult> ProcessVnpayCallbackAsync(

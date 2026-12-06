@@ -13,6 +13,10 @@ public class UserAccountViewModel
     public string CardIssueDate { get; set; }
     public string CardExpiryDate { get; set; }
 
+    public bool CanRenewCard { get; set; }
+public int? DaysUntilExpiry { get; set; }
+public decimal CardRenewalFee { get; set; } = 50_000m;
+
     public int Quota { get; set; }
 
     // Các chỉ số thống kê

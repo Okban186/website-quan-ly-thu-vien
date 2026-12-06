@@ -325,233 +325,231 @@ public partial class CardRegistrationService : ICardRegistrationService
 
         await _context.SaveChangesAsync(cancellationToken);
     }
-    public async Task<SubmitCardRegistrationResponse> SubmitAndCreatePaymentAsync(
-        SubmitCardRegistrationRequest request,
-        string clientIp,
-        string fallbackReturnUrl,
-        CancellationToken cancellationToken = default)
+  public async Task<SubmitCardRegistrationResponse> SubmitAndCreatePaymentAsync(SubmitCardRegistrationRequest request,string clientIp,string fallbackReturnUrl,CancellationToken cancellationToken = default)
+{
+    if (string.IsNullOrWhiteSpace(_vnpayOptions.TmnCode) ||
+        string.IsNullOrWhiteSpace(_vnpayOptions.HashSecret))
     {
-        if (string.IsNullOrWhiteSpace(_vnpayOptions.TmnCode) ||
-            string.IsNullOrWhiteSpace(_vnpayOptions.HashSecret))
-        {
-            throw new BusinessException("Hệ thống chưa cấu hình cổng thanh toán VNPAY.", StatusCodes.Status503ServiceUnavailable);
-        }
+        throw new BusinessException("Hệ thống chưa cấu hình cổng thanh toán VNPAY.", StatusCodes.Status503ServiceUnavailable);
+    }
 
-        var verifiedEmail = ValidateEmailVerificationToken(request.EmailVerificationToken);
-        var email = NormalizeEmail(request.Email);
-        if (!string.Equals(verifiedEmail, email, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new BusinessException("Email đăng ký không khớp với email đã xác thực OTP.");
-        }
+    var verifiedEmail = ValidateEmailVerificationToken(request.EmailVerificationToken);
+    var email = NormalizeEmail(request.Email);
+    if (!string.Equals(verifiedEmail, email, StringComparison.OrdinalIgnoreCase))
+    {
+        throw new BusinessException("Email đăng ký không khớp với email đã xác thực OTP.");
+    }
 
-        var fullName = request.FullName.Trim();
-        var phone = request.Phone.Trim();
-        var idNumber = request.IdDocumentNumber.Trim();
+    var fullName = request.FullName.Trim();
+    var phone = request.Phone.Trim();
+    var idNumber = request.IdDocumentNumber.Trim();
 
-        ValidatePersonalInfo(fullName, phone, idNumber);
-        await EnsureEmailAvailableAsync(email, allowRejected: false, cancellationToken);
-        await EnsureIdNumberAvailableAsync(idNumber, excludeRegistrationId: null, cancellationToken);
+    ValidatePersonalInfo(fullName, phone, idNumber);
 
-        var returnUrl = !string.IsNullOrWhiteSpace(_vnpayOptions.ReturnUrl)
-                        && !_vnpayOptions.ReturnUrl.Contains("YOUR_PUBLIC_DOMAIN", StringComparison.OrdinalIgnoreCase)
-            ? _vnpayOptions.ReturnUrl.Trim()
-            : fallbackReturnUrl;
+    var returnUrl = !string.IsNullOrWhiteSpace(_vnpayOptions.ReturnUrl)
+                    && !_vnpayOptions.ReturnUrl.Contains("YOUR_PUBLIC_DOMAIN", StringComparison.OrdinalIgnoreCase)
+        ? _vnpayOptions.ReturnUrl.Trim()
+        : fallbackReturnUrl;
 
-        var nowUtc = DateTime.UtcNow;
+    await using var dbTx = await _context.Database.BeginTransactionAsync(cancellationToken);
 
-        await using var dbTx = await _context.Database.BeginTransactionAsync(cancellationToken);
+    // 1. Chỉ cần khóa độc quyền theo Email cố định (đã verify OTP) và kiểm tra kết quả lock
+    var lockResultParam = new SqlParameter("@LockResult", SqlDbType.Int)
+    {
+        Direction = ParameterDirection.Output
+    };
 
-        // Khóa theo thứ tự cố định (CCCD -> Email) để chống race condition cả 2 chiều và tránh deadlock
-        await _context.Database.ExecuteSqlInterpolatedAsync(
-            $"EXEC sp_getapplock @Resource = {$"card_reg_cccd:{idNumber}"}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000;",
-            cancellationToken);
-        await _context.Database.ExecuteSqlInterpolatedAsync(
-            $"EXEC sp_getapplock @Resource = {$"card_reg:{email}"}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000;",
-            cancellationToken);
+    await _context.Database.ExecuteSqlRawAsync(
+        "EXEC @LockResult = sp_getapplock @Resource = @Resource, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000;",
+        [
+            lockResultParam,
+            new SqlParameter("@Resource", $"card_reg:{email}")
+        ],
+        cancellationToken);
 
-        // 1. Lấy bản nháp của chính email này (bỏ luôn query existingDraft thừa bên ngoài)
-        var existingReg = await _context.CardRegistrations
-            .Include(r => r.PaymentTransaction)
-            .Where(r => r.Status == CardRegistrationStatus.WAITING_FOR_INFORMATION
-                        && r.Email != null
-                        && r.Email.ToLower() == email)
-            .OrderByDescending(r => r.CreatedAt)
-            .FirstOrDefaultAsync(cancellationToken);
+    if ((int)(lockResultParam.Value ?? -999) < 0)
+    {
+        throw new BusinessException(
+            "Hệ thống đang xử lý yêu cầu trước đó của bạn. Vui lòng thử lại sau giây lát.",
+            StatusCodes.Status409Conflict);
+    }
 
-        // 2. Chặn email khác đang giữ giao dịch VNPay còn hạn cho cùng số CCCD
-        var cccdLockedByOtherEmail = await _context.CardRegistrations
-            .AsNoTracking()
-            .AnyAsync(r => r.Status == CardRegistrationStatus.WAITING_FOR_INFORMATION
-                           && r.IdDocumentNumber == idNumber
-                           && (r.Email == null || r.Email.ToLower() != email)
-                           && r.PaymentTransaction != null
-                           && r.PaymentTransaction.Status == PaymentTransactionStatus.PENDING
-                           && r.PaymentTransaction.ExpiredAt > nowUtc,
-                      cancellationToken);
+    var nowUtc = DateTime.UtcNow;
 
-        if (cccdLockedByOtherEmail)
-        {
-            throw new BusinessException(
-                "Số CCCD này đang trong một phiên thanh toán đăng ký thẻ khác. Vui lòng thử lại sau khi giao dịch đó hết hạn.",
-                StatusCodes.Status409Conflict);
-        }
+    // 2. Lấy bản nháp của chính email này
+    var existingReg = await _context.CardRegistrations
+        .Include(r => r.PaymentTransaction)
+        .Where(r => r.Status == CardRegistrationStatus.WAITING_FOR_INFORMATION
+                    && r.Email != null
+                    && r.Email.ToLower() == email)
+        .OrderByDescending(r => r.CreatedAt)
+        .FirstOrDefaultAsync(cancellationToken);
 
-        // 3. Kiểm tra giao dịch PENDING cũ (chỉ cho tạo mã mới khi đã quá hạn + 10s trừ hao lệch giờ VNPay)
-        var oldPayment = existingReg?.PaymentTransaction;
-        var oldExpiredAtUtc = oldPayment?.ExpiredAt.HasValue == true
-            ? DateTime.SpecifyKind(oldPayment.ExpiredAt.Value, DateTimeKind.Utc)
-            : (DateTime?)null;
+      await EnsureEmailAvailableAsync(email, allowRejected: false, cancellationToken);
+    await EnsureIdNumberAvailableAsync(idNumber, excludeRegistrationId: existingReg?.Id, cancellationToken);
 
-        var hasActivePendingPayment = oldPayment is not null
-            && oldPayment.Status == PaymentTransactionStatus.PENDING
-            && oldExpiredAtUtc.HasValue
-            && oldExpiredAtUtc.Value.AddSeconds(10) > nowUtc;
+   
+    var oldPayment = existingReg?.PaymentTransaction;
+    var oldExpiredAtUtc = oldPayment?.ExpiredAt.HasValue == true
+        ? DateTime.SpecifyKind(oldPayment.ExpiredAt.Value, DateTimeKind.Utc)
+        : (DateTime?)null;
 
-        // Kiểm tra hạn mức tạo mã mới 24h TRƯỚC khi CompleteAsync ảnh (chỉ check khi sắp tạo mã mới)
-        var emailAttemptKey = $"card-reg:pay-attempts:email:{email}";
-        var cccdAttemptKey = $"card-reg:pay-attempts:cccd:{idNumber}";
-        var emailAttempts = _cache.Get<int>(emailAttemptKey);
-        var cccdAttempts = _cache.Get<int>(cccdAttemptKey);
+    var isOldPending = oldPayment is not null
+        && oldPayment.Status == PaymentTransactionStatus.PENDING
+        && oldExpiredAtUtc.HasValue;
 
-        if (!hasActivePendingPayment &&
-            (emailAttempts >= MaxUnpaidAttemptsPer24Hours || cccdAttempts >= MaxUnpaidAttemptsPer24Hours))
-        {
-            throw new BusinessException(
-                "Bạn đã tạo quá nhiều yêu cầu thanh toán đăng ký thẻ chưa hoàn tất trong 24 giờ qua. Vui lòng thử lại sau.",
-                StatusCodes.Status429TooManyRequests);
-        }
+    var canReuseOldPayment = isOldPending && oldExpiredAtUtc!.Value > nowUtc.AddSeconds(30);
+    var inExpiryBufferWindow = isOldPending
+        && !canReuseOldPayment
+        && oldExpiredAtUtc!.Value.AddSeconds(10) > nowUtc;
 
-        // 4. Đủ điều kiện rồi mới kiểm tra & chốt 3 file ảnh (tránh mất UploadSession khi bị chặn 409/429)
-        var avatarFileId = request.AvatarUploadSessionId.HasValue
-            ? await _uploadSessionService.CompleteAsync(request.AvatarUploadSessionId.Value, cancellationToken)
-            : existingReg?.AvatarFileId
-              ?? throw new BusinessException("Vui lòng tải ảnh thẻ 3x4.");
+    if (inExpiryBufferWindow)
+    {
+        throw new BusinessException(
+            "Phiên thanh toán trước của bạn sắp hoặc vừa hết hạn. Vui lòng chờ vài giây rồi thử lại.",
+            StatusCodes.Status409Conflict);
+    }
 
-        var idFrontFileId = request.IdFrontUploadSessionId.HasValue
-            ? await _uploadSessionService.CompleteAsync(request.IdFrontUploadSessionId.Value, cancellationToken)
-            : existingReg?.IdDocumentFrontFileId
-              ?? throw new BusinessException("Vui lòng tải ảnh CCCD mặt trước.");
+    // 5. Giới hạn số lần tạo mã mới trong 24h bám chặt theo Email (không đếm theo CCCD)
+    var emailAttemptKey = $"card-reg:pay-attempts:email:{email}";
+    var emailAttempts = _cache.Get<int>(emailAttemptKey);
 
-        var idBackFileId = request.IdBackUploadSessionId.HasValue
-            ? await _uploadSessionService.CompleteAsync(request.IdBackUploadSessionId.Value, cancellationToken)
-            : existingReg?.IdDocumentBackFileId
-              ?? throw new BusinessException("Vui lòng tải ảnh CCCD mặt sau.");
+    if (!canReuseOldPayment && emailAttempts >= MaxUnpaidAttemptsPer24Hours)
+    {
+        throw new BusinessException(
+            "Bạn đã tạo quá nhiều yêu cầu thanh toán đăng ký thẻ chưa hoàn tất trong 24 giờ qua. Vui lòng thử lại sau.",
+            StatusCodes.Status429TooManyRequests);
+    }
 
-        // 5. Nếu đang có giao dịch PENDING còn hạn -> tái sử dụng đúng mã cũ (và giữ nguyên ExpiredAt Kind=Utc)
-        if (existingReg is not null && hasActivePendingPayment)
-        {
-            existingReg.FullName = fullName;
-            existingReg.Email = email;
-            existingReg.Phone = phone;
-            existingReg.IdDocumentNumber = idNumber;
-            existingReg.AvatarFileId = avatarFileId;
-            existingReg.IdDocumentFrontFileId = idFrontFileId;
-            existingReg.IdDocumentBackFileId = idBackFileId;
-            existingReg.UpdatedAt = nowUtc;
+    // 6. Đủ điều kiện rồi mới kiểm tra & chốt 3 file ảnh (tránh mất UploadSession khi bị chặn 409/429)
+    var avatarFileId = request.AvatarUploadSessionId.HasValue
+        ? await _uploadSessionService.CompleteAsync(request.AvatarUploadSessionId.Value, cancellationToken)
+        : existingReg?.AvatarFileId
+          ?? throw new BusinessException("Vui lòng tải ảnh thẻ 3x4.");
 
-            await _context.SaveChangesAsync(cancellationToken);
-            await dbTx.CommitAsync(cancellationToken);
+    var idFrontFileId = request.IdFrontUploadSessionId.HasValue
+        ? await _uploadSessionService.CompleteAsync(request.IdFrontUploadSessionId.Value, cancellationToken)
+        : existingReg?.IdDocumentFrontFileId
+          ?? throw new BusinessException("Vui lòng tải ảnh CCCD mặt trước.");
 
-            var reuseOrderInfo = $"Dang ky the thu vien - Ma GD {oldPayment!.TransactionCode}";
-            var reuseUrl = VnpayHelper.BuildPaymentUrl(
-                _vnpayOptions, oldPayment.TransactionCode, oldPayment.TotalAmount,
-                reuseOrderInfo, clientIp, returnUrl, nowUtc, oldExpiredAtUtc!.Value);
+    var idBackFileId = request.IdBackUploadSessionId.HasValue
+        ? await _uploadSessionService.CompleteAsync(request.IdBackUploadSessionId.Value, cancellationToken)
+        : existingReg?.IdDocumentBackFileId
+          ?? throw new BusinessException("Vui lòng tải ảnh CCCD mặt sau.");
 
-            return new SubmitCardRegistrationResponse
-            {
-                RegistrationId = existingReg.Id,
-                PaymentId = oldPayment.Id,
-                TransactionCode = oldPayment.TransactionCode,
-                AnnualFee = AnnualFee,
-                CardFee = CardFee,
-                TotalAmount = oldPayment.TotalAmount,
-                ExpiredAt = oldExpiredAtUtc.Value, // Đã SpecifyKind Utc -> JSON có 'Z', đồng hồ đếm đúng
-                PaymentUrl = reuseUrl
-            };
-        }
-
-        // 6. Giao dịch cũ đã quá hạn hoàn toàn -> đóng sang CANCELLED trước khi tạo mã mới
-        if (oldPayment is not null && oldPayment.Status == PaymentTransactionStatus.PENDING)
-        {
-            oldPayment.Status = PaymentTransactionStatus.CANCELLED;
-            oldPayment.UpdatedAt = nowUtc;
-        }
-
-        var expireMinutes = _vnpayOptions.ExpireMinutes > 0 ? _vnpayOptions.ExpireMinutes : 5;
-        var expiredAtUtc = DateTime.SpecifyKind(nowUtc.AddMinutes(expireMinutes), DateTimeKind.Utc);
-        var txnCode = $"DKT{nowUtc:yyyyMMddHHmmss}{Random.Shared.Next(1000, 9999)}";
-
-        var paymentTx = new PaymentTransaction
-        {
-            Id = Guid.NewGuid(),
-            MemberId = null,
-            TransactionCode = txnCode,
-            PaymentMethod = PaymentMethod.ONLINE_PAYMENT,
-            Status = PaymentTransactionStatus.PENDING,
-            TotalAmount = TotalRegistrationFee,
-            ExpiredAt = expiredAtUtc,
-            CreatedAt = nowUtc,
-            UpdatedAt = nowUtc
-        };
-        _context.PaymentTransactions.Add(paymentTx);
-
-        if (existingReg is null)
-        {
-            existingReg = new CardRegistration
-            {
-                Id = Guid.NewGuid(),
-                UserId = null,
-                PaymentTransactionId = paymentTx.Id,
-                FullName = fullName,
-                Email = email,
-                Phone = phone,
-                IdDocumentNumber = idNumber,
-                AvatarFileId = avatarFileId,
-                IdDocumentFrontFileId = idFrontFileId,
-                IdDocumentBackFileId = idBackFileId,
-                Status = CardRegistrationStatus.WAITING_FOR_INFORMATION,
-                CreatedAt = nowUtc,
-                UpdatedAt = nowUtc
-            };
-            _context.CardRegistrations.Add(existingReg);
-        }
-        else
-        {
-            existingReg.FullName = fullName;
-            existingReg.Email = email;
-            existingReg.Phone = phone;
-            existingReg.IdDocumentNumber = idNumber;
-            existingReg.AvatarFileId = avatarFileId;
-            existingReg.IdDocumentFrontFileId = idFrontFileId;
-            existingReg.IdDocumentBackFileId = idBackFileId;
-            existingReg.PaymentTransactionId = paymentTx.Id;
-            existingReg.UpdatedAt = nowUtc;
-        }
+    // 7. Nếu đang có giao dịch PENDING còn hạn (> 30s) -> cập nhật thông tin và tái sử dụng đúng mã cũ
+    if (existingReg is not null && canReuseOldPayment)
+    {
+        existingReg.FullName = fullName;
+        existingReg.Email = email;
+        existingReg.Phone = phone;
+        existingReg.IdDocumentNumber = idNumber;
+        existingReg.AvatarFileId = avatarFileId;
+        existingReg.IdDocumentFrontFileId = idFrontFileId;
+        existingReg.IdDocumentBackFileId = idBackFileId;
+        existingReg.UpdatedAt = nowUtc;
 
         await _context.SaveChangesAsync(cancellationToken);
         await dbTx.CommitAsync(cancellationToken);
 
-        // Ghi nhận lượt tạo giao dịch sau khi commit thành công
-        _cache.Set(emailAttemptKey, emailAttempts + 1, TimeSpan.FromHours(24));
-        _cache.Set(cccdAttemptKey, cccdAttempts + 1, TimeSpan.FromHours(24));
-
-        var orderInfo = $"Dang ky the thu vien - Ma GD {txnCode}";
-        var paymentUrl = VnpayHelper.BuildPaymentUrl(
-            _vnpayOptions, txnCode, TotalRegistrationFee,
-            orderInfo, clientIp, returnUrl, nowUtc, expiredAtUtc);
+        var reuseOrderInfo = $"Dang ky the thu vien - Ma GD {oldPayment!.TransactionCode}";
+        var reuseUrl = VnpayHelper.BuildPaymentUrl(
+            _vnpayOptions, oldPayment.TransactionCode, oldPayment.TotalAmount,
+            reuseOrderInfo, clientIp, returnUrl, nowUtc, oldExpiredAtUtc!.Value);
 
         return new SubmitCardRegistrationResponse
         {
             RegistrationId = existingReg.Id,
-            PaymentId = paymentTx.Id,
-            TransactionCode = txnCode,
+            PaymentId = oldPayment.Id,
+            TransactionCode = oldPayment.TransactionCode,
             AnnualFee = AnnualFee,
             CardFee = CardFee,
-            TotalAmount = TotalRegistrationFee,
-            ExpiredAt = expiredAtUtc,
-            PaymentUrl = paymentUrl
+            TotalAmount = oldPayment.TotalAmount,
+            ExpiredAt = oldExpiredAtUtc.Value,
+            PaymentUrl = reuseUrl
         };
     }
+
+    // 8. Giao dịch cũ đã quá hạn hoàn toàn -> đóng sang CANCELLED trước khi tạo mã mới
+    if (oldPayment is not null && oldPayment.Status == PaymentTransactionStatus.PENDING)
+    {
+        oldPayment.Status = PaymentTransactionStatus.CANCELLED;
+        oldPayment.UpdatedAt = nowUtc;
+    }
+
+    var expireMinutes = _vnpayOptions.ExpireMinutes > 0 ? _vnpayOptions.ExpireMinutes : 5;
+    var expiredAtUtc = DateTime.SpecifyKind(nowUtc.AddMinutes(expireMinutes), DateTimeKind.Utc);
+    var txnCode = $"DKT{nowUtc:yyyyMMddHHmmss}{Random.Shared.Next(1000, 9999)}";
+    var paymentTx = new PaymentTransaction
+    {
+        Id = Guid.NewGuid(),
+        MemberId = null,
+        TransactionCode = txnCode,
+        PaymentMethod = PaymentMethod.ONLINE_PAYMENT,
+        Status = PaymentTransactionStatus.PENDING,
+        TotalAmount = TotalRegistrationFee,
+        ExpiredAt = expiredAtUtc,
+        CreatedAt = nowUtc,
+        UpdatedAt = nowUtc
+    };
+    _context.PaymentTransactions.Add(paymentTx);
+
+    if (existingReg is null)
+    {
+        existingReg = new CardRegistration
+        {
+            Id = Guid.NewGuid(),
+            UserId = null,
+            PaymentTransactionId = paymentTx.Id,
+            FullName = fullName,
+            Email = email,
+            Phone = phone,
+            IdDocumentNumber = idNumber,
+            AvatarFileId = avatarFileId,
+            IdDocumentFrontFileId = idFrontFileId,
+            IdDocumentBackFileId = idBackFileId,
+            Status = CardRegistrationStatus.WAITING_FOR_INFORMATION,
+            CreatedAt = nowUtc,
+            UpdatedAt = nowUtc
+        };
+        _context.CardRegistrations.Add(existingReg);
+    }
+    else
+    {
+        existingReg.FullName = fullName;
+        existingReg.Email = email;
+        existingReg.Phone = phone;
+        existingReg.IdDocumentNumber = idNumber;
+        existingReg.AvatarFileId = avatarFileId;
+        existingReg.IdDocumentFrontFileId = idFrontFileId;
+        existingReg.IdDocumentBackFileId = idBackFileId;
+        existingReg.PaymentTransactionId = paymentTx.Id;
+        existingReg.UpdatedAt = nowUtc;
+    }
+
+    await _context.SaveChangesAsync(cancellationToken);
+    await dbTx.CommitAsync(cancellationToken);
+
+    // Ghi nhận lượt tạo giao dịch mới theo Email sau khi commit thành công
+    _cache.Set(emailAttemptKey, emailAttempts + 1, TimeSpan.FromHours(24));
+
+    var orderInfo = $"Dang ky the thu vien - Ma GD {txnCode}";
+    var paymentUrl = VnpayHelper.BuildPaymentUrl(
+        _vnpayOptions, txnCode, TotalRegistrationFee,
+        orderInfo, clientIp, returnUrl, nowUtc, expiredAtUtc);
+
+    return new SubmitCardRegistrationResponse
+    {
+        RegistrationId = existingReg.Id,
+        PaymentId = paymentTx.Id,
+        TransactionCode = txnCode,
+        AnnualFee = AnnualFee,
+        CardFee = CardFee,
+        TotalAmount = TotalRegistrationFee,
+        ExpiredAt = expiredAtUtc,
+        PaymentUrl = paymentUrl
+    };
+}
 
     private string ValidateEmailVerificationToken(string token)
     {
@@ -605,42 +603,30 @@ public partial class CardRegistrationService : ICardRegistrationService
         throw new BusinessException(
             $"Email này đã thanh toán lệ phí và đang có hồ sơ cần bổ sung (còn {daysLeft} ngày). Vui lòng gửi lại hồ sơ thay vì thanh toán mới.");
     }
-    private async Task EnsureIdNumberAvailableAsync(string idNumber, Guid? excludeRegistrationId, CancellationToken cancellationToken)
+    private async Task EnsureIdNumberAvailableAsync(string idNumber,Guid? excludeRegistrationId,CancellationToken cancellationToken)
+{
+    var isTakenInUsers = await _context.Users
+        .AsNoTracking()
+        .AnyAsync(u => u.CitizenId == idNumber, cancellationToken);
+
+    if (isTakenInUsers)
     {
-        var userExists = await _context.Users.AsNoTracking()
-            .AnyAsync(u => u.CitizenId == idNumber, cancellationToken);
-        if (userExists)
-            throw new BusinessException("Số CCCD này đã được đăng ký trên hệ thống.");
-
-        var activeReg = await _context.CardRegistrations
-            .Where(r => r.IdDocumentNumber == idNumber
-                        && (!excludeRegistrationId.HasValue || r.Id != excludeRegistrationId.Value)
-                        && (r.Status == CardRegistrationStatus.PENDING
-                            || r.Status == CardRegistrationStatus.APPROVED
-                            || r.Status == CardRegistrationStatus.REJECTED))
-            .OrderByDescending(r => r.UpdatedAt)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        if (activeReg is null) return;
-
-        if (activeReg.Status is CardRegistrationStatus.PENDING or CardRegistrationStatus.APPROVED)
-        {
-            throw new BusinessException("Số CCCD này đang thuộc một hồ sơ đăng ký thẻ chờ duyệt hoặc đã được phê duyệt.");
-        }
-
-        var nowUtc = DateTime.UtcNow;
-        var rejectedAt = activeReg.ReviewedAt ?? activeReg.UpdatedAt;
-        if (rejectedAt.AddDays(ResubmitMaxDays) <= nowUtc)
-        {
-            activeReg.Status = CardRegistrationStatus.EXPIRED;
-            activeReg.RegistrationTokenRevokedAt = nowUtc;
-            activeReg.UpdatedAt = nowUtc;
-            await _context.SaveChangesAsync(cancellationToken);
-            return;
-        }
-
-        throw new BusinessException("Số CCCD này đang có hồ sơ bị từ chối chờ bổ sung thông tin. Vui lòng cập nhật qua liên kết trong email.");
+        throw new BusinessException("Số CCCD này đã được sử dụng bởi một tài khoản khác.");
     }
+
+    var isTakenInPaidOrApprovedReg = await _context.CardRegistrations
+        .AsNoTracking()
+        .AnyAsync(r => r.IdDocumentNumber == idNumber
+                       && (!excludeRegistrationId.HasValue || r.Id != excludeRegistrationId.Value)
+                       && (r.Status == CardRegistrationStatus.PENDING
+                           || r.Status == CardRegistrationStatus.APPROVED),
+                  cancellationToken);
+
+    if (isTakenInPaidOrApprovedReg)
+    {
+        throw new BusinessException("Số CCCD đã tồn tại trong hồ sơ đăng ký đang chờ duyệt hoặc đã được phê duyệt.");
+    }
+}
 
 
 

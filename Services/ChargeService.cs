@@ -3,6 +3,7 @@ using WebsiteQuanLyThuVien.Data;
 using WebsiteQuanLyThuVien.DTOs;
 using WebsiteQuanLyThuVien.DTOs.Responses;
 using WebsiteQuanLyThuVien.Enums;
+using WebsiteQuanLyThuVien.Exceptions;
 using WebsiteQuanLyThuVien.Services.Storage;
 
 namespace WebsiteQuanLyThuVien.Services;
@@ -14,23 +15,22 @@ public class ChargeService : IChargeService
 
     public ChargeService(
         ApplicationDbContext context,
-        IFileStorageService fileStorageService
-    )
+        IFileStorageService fileStorageService)
     {
         _context = context;
         _fileStorageService = fileStorageService;
     }
 
-    public async Task<MemberChargesResponse> GetMemberChargesAsync(Guid userId, ChargeStatus status, int page, int pageSize, CancellationToken cancellationToken = default)
+    public async Task<MemberChargesResponse> GetMemberChargesAsync(
+        Guid userId,
+        ChargeStatus status,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default)
     {
-
-        if (status != ChargeStatus.UNPAID &&
-            status != ChargeStatus.PAID)
+        if (status != ChargeStatus.UNPAID && status != ChargeStatus.PAID)
         {
-            throw new ArgumentException(
-                "Trạng thái khoản phí không hợp lệ.",
-                nameof(status)
-            );
+            throw new BusinessException("Trạng thái khoản phí không hợp lệ.", StatusCodes.Status400BadRequest);
         }
 
         page = Math.Max(page, 1);
@@ -68,15 +68,11 @@ public class ChargeService : IChargeService
             PaidCount = summaryData?.PaidCount ?? 0,
         };
 
-
         var filteredCharges = memberCharges
             .Where(charge => charge.Status == status);
 
-
         var totalItems = await filteredCharges
             .CountAsync(cancellationToken);
-
-
 
         var chargeRows = await filteredCharges
             .OrderByDescending(charge => charge.CreatedAt)
@@ -86,26 +82,20 @@ public class ChargeService : IChargeService
             .Select(charge => new
             {
                 charge.Id,
-
                 ChargeTypeCode = charge.ChargeType != null
                     ? charge.ChargeType.Code
                     : string.Empty,
-
                 ChargeTypeName = charge.ChargeType != null
                     ? charge.ChargeType.Name
                     : string.Empty,
-
                 charge.Amount,
                 charge.Status,
                 charge.Description,
                 charge.CreatedAt,
-
-
+                charge.UpdatedAt,
                 ResourceTitle = charge.LoanItem != null
                     ? charge.LoanItem.LibraryItem.Resource.Title
                     : null,
-
-
                 CoverObjectKey = charge.LoanItem != null
                     ? charge.LoanItem.LibraryItem.Resource.ResourceImages
                         .OrderByDescending(image => image.IsPrimary)
@@ -113,21 +103,24 @@ public class ChargeService : IChargeService
                         .Select(image => image.File.ObjectKey)
                         .FirstOrDefault()
                     : null,
-
-
-                PaidAt = charge.PaymentItems
-                    .Where(paymentItem =>
-                        paymentItem.Payment.Status ==
-                        PaymentTransactionStatus.PAID
-                    )
-                    .Select(paymentItem =>
-                        (DateTime?)paymentItem.Payment.UpdatedAt
-                    )
+                PaymentPaidAt = charge.PaymentItems
+                    .Where(paymentItem => paymentItem.Payment.Status == PaymentTransactionStatus.PAID)
+                    .Select(paymentItem => (DateTime?)paymentItem.Payment.UpdatedAt)
                     .Max()
             })
             .ToListAsync(cancellationToken);
 
+        // Lọc trùng ObjectKey để chỉ tạo URL ảnh 1 lần cho mỗi đầu sách
+        var distinctKeys = chargeRows
+            .Select(r => r.CoverObjectKey)
+            .Where(k => !string.IsNullOrWhiteSpace(k))
+            .Distinct()
+            .ToList();
 
+        var coverUrlPairs = await Task.WhenAll(distinctKeys.Select(async key =>
+            (Key: key!, Url: await _fileStorageService.CreatePublicGetUrlAsync(key!, cancellationToken))));
+
+        var coverUrlMap = coverUrlPairs.ToDictionary(x => x.Key, x => x.Url);
 
         var chargeItems = chargeRows
             .Select(row => new ChargeListItemDto
@@ -139,35 +132,21 @@ public class ChargeService : IChargeService
                 Status = row.Status.ToString(),
                 Description = row.Description,
                 ResourceTitle = row.ResourceTitle,
+                CoverUrl = !string.IsNullOrWhiteSpace(row.CoverObjectKey)
+                           && coverUrlMap.TryGetValue(row.CoverObjectKey, out var url)
+                    ? url
+                    : null,
                 CreatedAt = row.CreatedAt,
-                PaidAt = row.PaidAt
+                // Fallback về UpdatedAt nếu thủ thư gạch nợ thủ công không qua bảng payment_transactions
+                PaidAt = row.Status == ChargeStatus.PAID
+                    ? (row.PaymentPaidAt ?? row.UpdatedAt)
+                    : null
             })
             .ToList();
-
-
-        var imageTasks = chargeRows
-            .Select(async (row, index) =>
-            {
-                if (string.IsNullOrWhiteSpace(row.CoverObjectKey))
-                {
-                    return;
-                }
-
-                chargeItems[index].CoverUrl =
-                    await _fileStorageService.CreatePublicGetUrlAsync(
-                        row.CoverObjectKey,
-                        cancellationToken
-                    );
-            });
-
-        await Task.WhenAll(imageTasks);
-
-
 
         return new MemberChargesResponse
         {
             Summary = summary,
-
             Charges = new PagedResult<ChargeListItemDto>
             {
                 Items = chargeItems,
