@@ -1,4 +1,3 @@
-
 using System.Net.Mail;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Identity;
@@ -15,12 +14,19 @@ namespace WebsiteQuanLyThuVien.Services;
 
 public class AccountService : IAccountService
 {
+    public const int CardRenewalWindowDays = 30;
+    public const decimal CardRenewalFeeAmount = 50_000m;
+
     private readonly ApplicationDbContext _context;
     private readonly IPasswordHasher<User> _passwordHasher;
     private readonly INotificationService _notificationService;
     private readonly ILogger<AccountService> _logger;
 
-    public AccountService(ApplicationDbContext context, IPasswordHasher<User> passwordHasher, INotificationService notificationService, ILogger<AccountService> logger)
+    public AccountService(
+        ApplicationDbContext context,
+        IPasswordHasher<User> passwordHasher,
+        INotificationService notificationService,
+        ILogger<AccountService> logger)
     {
         _context = context;
         _passwordHasher = passwordHasher;
@@ -64,6 +70,9 @@ public class AccountService : IAccountService
                 CardIssueDate = "",
                 CardStatus = null,
                 CardExpiryDate = "",
+                CanRenewCard = false,
+                DaysUntilExpiry = null,
+                CardRenewalFee = CardRenewalFeeAmount,
                 TotalBorrowed = 0,
                 BorrowedCount = 0,
                 OverdueCount = 0,
@@ -72,6 +81,7 @@ public class AccountService : IAccountService
         }
 
         Guid memberId = rawData.MemberId.Value;
+        var nowUtc = DateTime.UtcNow;
 
         // Lấy thẻ mới nhất (tránh bốc nhầm thẻ cũ nếu từng cấp lại thẻ)
         var currentCard = await _context.LibraryCards
@@ -79,14 +89,37 @@ public class AccountService : IAccountService
             .OrderByDescending(c => c.IssuedAt)
             .FirstOrDefaultAsync(cancellationToken);
 
-        // Chỉ chuyển từ ACTIVE -> EXPIRED, tránh ghi đè thẻ đang LOCKED / LOST
+        // Chỉ chuyển từ ACTIVE -> EXPIRED, tránh ghi đè thẻ đang BLOCKED
         if (currentCard != null
             && currentCard.Status == LibraryCardStatus.ACTIVE
-            && currentCard.ExpiredAt.HasValue
-            && currentCard.ExpiredAt.Value < DateTime.UtcNow)
+            && currentCard.ExpiredAt.HasValue)
         {
-            currentCard.Status = LibraryCardStatus.EXPIRED;
-            await _context.SaveChangesAsync(cancellationToken);
+            var expiredAtUtc = DateTime.SpecifyKind(currentCard.ExpiredAt.Value, DateTimeKind.Utc);
+            if (expiredAtUtc <= nowUtc)
+            {
+                currentCard.Status = LibraryCardStatus.EXPIRED;
+                currentCard.UpdatedAt = nowUtc;
+                await _context.SaveChangesAsync(cancellationToken);
+            }
+        }
+
+        // Xác định quyền gia hạn: cho phép khi thẻ EXPIRED hoặc ACTIVE còn <= 30 ngày
+        bool canRenewCard = false;
+        int? daysUntilExpiry = null;
+
+        if (currentCard != null && currentCard.Status != LibraryCardStatus.BLOCKED)
+        {
+            if (currentCard.Status == LibraryCardStatus.EXPIRED)
+            {
+                canRenewCard = true;
+                daysUntilExpiry = 0;
+            }
+            else if (currentCard.Status == LibraryCardStatus.ACTIVE && currentCard.ExpiredAt.HasValue)
+            {
+                var expiredAtUtc = DateTime.SpecifyKind(currentCard.ExpiredAt.Value, DateTimeKind.Utc);
+                daysUntilExpiry = Math.Max(0, (int)Math.Ceiling((expiredAtUtc - nowUtc).TotalDays));
+                canRenewCard = expiredAtUtc <= nowUtc.AddDays(CardRenewalWindowDays);
+            }
         }
 
         // Thống kê đồng nhất theo đơn vị cuốn sách (LoanItems)
@@ -95,17 +128,13 @@ public class AccountService : IAccountService
             .Where(m => m.Id == memberId)
             .Select(m => new
             {
-                // Tổng số cuốn sách đã từng mượn
                 TotalBorrowed = _context.LoanItems
                     .Count(li => _context.Loans.Any(l => l.Id == li.LoanId && l.MemberId == memberId)),
 
-                // Số cuốn đang giữ (gồm cả đang trong hạn lẫn quá hạn)
-                // Lưu ý: đổi LoanItemStatus.BORROWED theo đúng tên enum đang dùng trong project của bạn (vd: ACTIVE / BORROWED)
                 BorrowedCount = _context.LoanItems
                     .Count(li => _context.Loans.Any(l => l.Id == li.LoanId && l.MemberId == memberId)
                               && (li.Status == LoanItemStatus.BORROWED || li.Status == LoanItemStatus.OVERDUE)),
 
-                // Số cuốn đang quá hạn
                 OverdueCount = _context.LoanItems
                     .Count(li => _context.Loans.Any(l => l.Id == li.LoanId && l.MemberId == memberId)
                               && li.Status == LoanItemStatus.OVERDUE),
@@ -130,6 +159,9 @@ public class AccountService : IAccountService
             CardIssueDate = currentCard?.IssuedAt?.ToLocalTime().ToString("dd/MM/yyyy") ?? "",
             CardStatus = currentCard?.Status.ToString(),
             CardExpiryDate = currentCard?.ExpiredAt?.ToLocalTime().ToString("dd/MM/yyyy") ?? "",
+            CanRenewCard = canRenewCard,
+            DaysUntilExpiry = daysUntilExpiry,
+            CardRenewalFee = CardRenewalFeeAmount,
 
             TotalBorrowed = memberStats?.TotalBorrowed ?? 0,
             BorrowedCount = memberStats?.BorrowedCount ?? 0,
@@ -138,16 +170,14 @@ public class AccountService : IAccountService
         };
     }
 
-
-
-
     public async Task<bool> ChangePasswordAsync(string userIdStr, ChangePasswordRequest request, CancellationToken cancellationToken = default)
     {
         if (!Guid.TryParse(userIdStr, out var userId)) throw new BusinessException("Tài khoản không hợp lệ", StatusCodes.Status403Forbidden);
 
-        if (String.IsNullOrEmpty(request.CurrentPassword)) throw new BusinessException("Vui lòng nhập mật khẩu hiện tại");
-        if (String.IsNullOrEmpty(request.ConfirmPassword) || String.IsNullOrEmpty(request.NewPassword)) throw new BusinessException("Vui lòng nhập mật khẩu mới");
+        if (string.IsNullOrEmpty(request.CurrentPassword)) throw new BusinessException("Vui lòng nhập mật khẩu hiện tại");
+        if (string.IsNullOrEmpty(request.ConfirmPassword) || string.IsNullOrEmpty(request.NewPassword)) throw new BusinessException("Vui lòng nhập mật khẩu mới");
         if (request.ConfirmPassword.CompareTo(request.NewPassword) != 0) throw new BusinessException("Mật khẩu mới với mật khẩu xác nhận không khớp");
+
         var user = await _context.Users
             .FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
 
@@ -160,10 +190,8 @@ public class AccountService : IAccountService
             throw new BusinessException("Mật khẩu hiện tại không chính xác.", StatusCodes.Status400BadRequest);
         }
 
-
         user.PasswordHash = _passwordHasher.HashPassword(user, request.NewPassword);
         user.UpdatedAt = DateTime.UtcNow;
-
 
         await _context.SaveChangesAsync(cancellationToken);
 
@@ -182,6 +210,7 @@ public class AccountService : IAccountService
         {
             _logger.LogWarning(ex, "Gửi thông báo đổi mật khẩu thất bại cho User {UserId}.", userId);
         }
+
         return true;
     }
 
@@ -191,7 +220,6 @@ public class AccountService : IAccountService
         {
             throw new BusinessException("ID người dùng không hợp lệ.", StatusCodes.Status400BadRequest);
         }
-
 
         if (string.IsNullOrWhiteSpace(request.Phone))
             throw new BusinessException("Số điện thoại không được để trống.", StatusCodes.Status400BadRequest);
@@ -212,14 +240,14 @@ public class AccountService : IAccountService
         var cleanedEmail = request.Email.Trim().ToLower();
         var cleanedPhone = request.Phone.Trim();
 
-        var user = await _context.Users.FindAsync(userId);
+        var user = await _context.Users.FindAsync([userId], cancellationToken);
         if (user == null)
         {
             throw new BusinessException("Không tìm thấy thông tin tài khoản.", StatusCodes.Status404NotFound);
         }
 
         bool isEmailOrPhoneTaken = await _context.Users.AnyAsync(u =>
-            u.Id != userId && (u.Email.ToLower() == cleanedEmail || u.Phone == cleanedPhone));
+            u.Id != userId && (u.Email.ToLower() == cleanedEmail || u.Phone == cleanedPhone), cancellationToken);
 
         if (isEmailOrPhoneTaken)
         {
@@ -231,7 +259,7 @@ public class AccountService : IAccountService
         user.Address = request.Address.Trim();
         user.UpdatedAt = DateTime.UtcNow;
 
-        await _context.SaveChangesAsync();
+        await _context.SaveChangesAsync(cancellationToken);
     }
 
     public async Task ReportLostCardAsync(string userIdStr, CancellationToken cancellationToken = default)
@@ -241,24 +269,23 @@ public class AccountService : IAccountService
             throw new BusinessException("ID người dùng không hợp lệ.", StatusCodes.Status400BadRequest);
         }
 
-
         var member = await _context.LibraryMembers
-            .FirstOrDefaultAsync(m => m.UserId == userId);
+            .FirstOrDefaultAsync(m => m.UserId == userId, cancellationToken);
 
         if (member == null)
         {
             throw new BusinessException("Tài khoản chưa đăng ký thành viên thư viện.", StatusCodes.Status404NotFound);
         }
 
-
         var card = await _context.LibraryCards
-            .FirstOrDefaultAsync(c => c.MemberId == member.Id);
+            .Where(c => c.MemberId == member.Id)
+            .OrderByDescending(c => c.IssuedAt)
+            .FirstOrDefaultAsync(cancellationToken);
 
         if (card == null)
         {
             throw new BusinessException("Không tìm thấy thông tin thẻ thư viện.", StatusCodes.Status404NotFound);
         }
-
 
         if (card.Status == LibraryCardStatus.BLOCKED)
         {
@@ -269,7 +296,7 @@ public class AccountService : IAccountService
         card.UpdatedAt = DateTime.UtcNow;
 
         _context.LibraryCards.Update(card);
-        await _context.SaveChangesAsync();
+        await _context.SaveChangesAsync(cancellationToken);
 
         try
         {
@@ -300,6 +327,4 @@ public class AccountService : IAccountService
             return false;
         }
     }
-
-
 }

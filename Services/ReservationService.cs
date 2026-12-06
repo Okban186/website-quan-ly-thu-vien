@@ -246,8 +246,11 @@ public class ReservationService : IReservationService
         }
 
         var hasUnpaidCharges = await _context.Charges
-            .AsNoTracking()
-            .AnyAsync(c => c.MemberId == memberId && c.Status == ChargeStatus.UNPAID, cancellationToken);
+    .AsNoTracking()
+    .AnyAsync(c => c.MemberId == memberId
+                   && c.Status == ChargeStatus.UNPAID
+                   && (c.ChargeType == null || c.ChargeType.Code != "CARD_RENEWAL"),
+              cancellationToken);
         if (hasUnpaidCharges)
         {
             throw new BusinessException("Bạn đang có khoản phí phạt chưa thanh toán", StatusCodes.Status402PaymentRequired);

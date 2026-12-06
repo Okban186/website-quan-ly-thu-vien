@@ -13,9 +13,9 @@ public class HomeController : Controller
     {
         _homeService = homeService;
     }
-    public async Task<IActionResult> Index()
-    {
-        HomeViewModel homeViewModel = await _homeService.GetHomeAsync();
-        return View(homeViewModel);
-    }
+   public async Task<IActionResult> Index(CancellationToken cancellationToken)
+{
+    HomeViewModel homeViewModel = await _homeService.GetHomeAsync(cancellationToken);
+    return View(homeViewModel);
+}
 }

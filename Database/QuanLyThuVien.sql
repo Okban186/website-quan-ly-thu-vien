@@ -1203,11 +1203,11 @@ CREATE TABLE notifications (
         DEFAULT NEWID(),
 
     title NVARCHAR(255) NOT NULL,
-    message NVARCHAR(MAX) NOT NULL
+    message NVARCHAR(MAX) NOT NULL,
 
     notification_type NVARCHAR(50) NULL,
 
-    action_url NVARCHAR(500) NULL;
+    action_url NVARCHAR(500) NULL,
 
     created_at DATETIME2(7) NOT NULL
         CONSTRAINT DF_notifications_created_at
@@ -1950,11 +1950,6 @@ ON refresh_tokens(expires_at);
 */
 CREATE INDEX IX_revoked_tokens_expires_at
 ON revoked_tokens(expires_at);
-
-CREATE INDEX IX_notifications_type_created_at
-ON notifications(notification_type, created_at DESC)
-INCLUDE (title, message);
-
 
 CREATE INDEX IX_deliveries_carrier_tracking_code
 ON deliveries(carrier_tracking_code);

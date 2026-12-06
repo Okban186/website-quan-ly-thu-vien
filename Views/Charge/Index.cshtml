@@ -60,7 +60,7 @@
             </div>
         </div>
 
-        <!-- Thanh Tab lọc trạng thái (Chỉ còn UNPAID và PAID) -->
+        <!-- Thanh Tab lọc trạng thái (UNPAID và PAID) -->
         <div class="flex items-center gap-6 border-b border-slate-200 mb-6">
             <button type="button" id="tab-unpaid" onclick="switchTab('UNPAID')"
                     class="pb-3 text-xs font-bold transition-colors border-b-2 border-[#1e3a5f] text-[#1e3a5f] flex items-center gap-1.5 cursor-pointer">
@@ -90,8 +90,8 @@
                 <span class="text-slate-300">|</span>
 
                 <span class="text-xs text-slate-600">
-                    Đã chọn: <strong id="selected-count-label" class="text-slate-900 font-bold">0</strong> / <span
-                    id="loaded-unpaid-count-label">0</span> khoản
+                    Đã chọn: <strong id="selected-count-label" class="text-slate-900 font-bold">0</strong> /
+                    <span id="loaded-unpaid-count-label">0</span> khoản
                 </span>
             </div>
 
@@ -126,26 +126,28 @@
 
         <!-- Phần tử kích hoạt Infinite Scroll -->
         <div id="infinite-scroll-sentinel" class="py-6 flex flex-col items-center justify-center">
-            <div id="loading-spinner" class="hidden flex items-center gap-2 text-xs font-semibold text-slate-500">
+            <div id="loading-spinner" class="hidden items-center gap-2 text-xs font-semibold text-slate-500">
                 <i class="fa-solid fa-circle-notch fa-spin text-[#1e3a5f] text-base"></i>
                 <span>Đang tải thêm dữ liệu...</span>
             </div>
-            <p id="end-of-list-msg" class="hidden text-[11px] text-slate-400">Đã hiển thị toàn bộ danh sách khoản phí.
+            <p id="end-of-list-msg" class="hidden text-[11px] text-slate-400">
+                Đã hiển thị toàn bộ danh sách khoản phí.
             </p>
         </div>
     </div>
 </div>
 
-<div id="payment-modal"
-     class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs hidden flex items-center justify-center p-4">
-    <div id="payment-modal-box"
+<!-- Modal 1: Xác nhận các khoản phí trước khi mở VNPAY -->
+<div id="charge-confirm-modal"
+     class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs hidden items-center justify-center p-4">
+    <div id="charge-confirm-modal-box"
          class="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden transform transition-all scale-95 opacity-0 duration-150">
         <div class="flex items-center justify-between px-6 py-4 border-b border-slate-100">
             <div>
                 <h3 class="text-base font-bold text-slate-900">Thanh toán tiền phạt qua VNPAY</h3>
                 <p id="modal-subtitle" class="text-[11px] text-slate-500 mt-0.5"></p>
             </div>
-            <button type="button" onclick="closePaymentModal()"
+            <button type="button" onclick="closeConfirmModal()"
                     class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
                     title="Đóng">
                 <i class="fa-solid fa-xmark text-base"></i>
@@ -174,13 +176,13 @@
                 </div>
 
                 <p class="text-[11px] text-slate-500 leading-relaxed pt-1">
-                    Bạn sẽ được chuyển sang cổng thanh toán an toàn VNPAY (hiệu lực giao dịch 15 phút).
-                    Sau khi thanh toán xong, hệ thống tự động gạch nợ và quay lại trang này.
+                    Cổng thanh toán VNPAY sẽ mở ở <strong>tab mới</strong> (hiệu lực giao dịch 5 phút).
+                    Sau khi thanh toán xong, hệ thống tự động gạch nợ và cập nhật ngay tại trang này.
                 </p>
             </div>
 
             <div class="flex items-center gap-3 pt-1">
-                <button type="button" onclick="closePaymentModal()"
+                <button type="button" onclick="closeConfirmModal()"
                         class="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer">
                     Hủy
                 </button>
@@ -190,6 +192,99 @@
                     <span>Tiếp tục với VNPAY</span>
                 </button>
             </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal 2: Chờ & Kết Quả Thanh Toán VNPAY (đồng bộ cấu trúc Card Registration) -->
+<div id="payment-modal"
+     class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4" role="dialog"
+     aria-modal="true" aria-labelledby="payment-modal-title">
+    <div class="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl border border-slate-200 text-center">
+        <!-- Khu vực Icon theo trạng thái -->
+        <div class="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full">
+            <!-- Waiting Spinner -->
+            <div id="payment-modal-icon-waiting"
+                 class="flex h-14 w-14 items-center justify-center rounded-full bg-blue-50 text-[#1e3a5f]">
+                <svg class="h-7 w-7 animate-spin" viewBox="0 0 24 24" fill="none">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle>
+                    <path class="opacity-90" fill="currentColor" d="M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z"></path>
+                </svg>
+            </div>
+
+            <!-- Success -->
+            <div id="payment-modal-icon-success"
+                 class="hidden h-14 w-14 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
+                <svg class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+                </svg>
+            </div>
+
+            <!-- Warning / Cancelled -->
+            <div id="payment-modal-icon-warning"
+                 class="hidden h-14 w-14 items-center justify-center rounded-full bg-amber-50 text-amber-600">
+                <svg class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                    <path stroke-linecap="round" stroke-linejoin="round"
+                          d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+                </svg>
+            </div>
+
+            <!-- Error / Failed / Expired -->
+            <div id="payment-modal-icon-error"
+                 class="hidden h-14 w-14 items-center justify-center rounded-full bg-rose-50 text-rose-600">
+                <svg class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+            </div>
+        </div>
+
+        <!-- Tiêu đề & Nội dung -->
+        <h3 id="payment-modal-title" class="text-lg font-bold text-slate-900">
+            Đang chờ thanh toán VNPAY...
+        </h3>
+        <p id="payment-modal-message" class="mt-2 text-sm text-slate-600 leading-relaxed">
+            Vui lòng hoàn tất thanh toán ở tab VNPAY vừa mở. Trang này sẽ tự động cập nhật ngay khi có kết quả.
+        </p>
+
+        <!-- Thông tin mã giao dịch & đếm ngược -->
+        <div id="payment-modal-meta"
+             class="mt-4 rounded-xl bg-slate-50 border border-slate-200 px-4 py-3 text-xs text-slate-600 space-y-1.5">
+            <div class="flex items-center justify-between">
+                <span>Mã giao dịch:</span>
+                <span id="payment-modal-txn-code" class="font-mono font-semibold text-slate-900">--</span>
+            </div>
+            <div id="payment-modal-countdown-wrap" class="flex items-center justify-between">
+                <span>Thời gian còn lại:</span>
+                <span id="payment-modal-countdown" class="font-mono font-semibold text-amber-600">--:--</span>
+            </div>
+        </div>
+
+        <!-- Cụm nút khi ĐANG CHỜ -->
+        <div id="payment-modal-actions-waiting" class="mt-5 flex flex-col gap-2.5">
+            <a id="btn-reopen-vnpay" href="#" target="_blank" rel="noopener noreferrer"
+               class="inline-flex w-full items-center justify-center rounded-xl bg-[#1e3a5f] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#162d4a] transition">
+                Mở lại trang thanh toán VNPAY
+            </a>
+            <button type="button" id="btn-close-payment-waiting"
+                    class="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition cursor-pointer">
+                Đóng hộp thoại
+            </button>
+        </div>
+
+        <!-- Cụm nút khi THÀNH CÔNG -->
+        <div id="payment-modal-actions-success" class="mt-5 hidden flex-col gap-2.5">
+            <button type="button" id="btn-payment-success-done"
+                    class="inline-flex w-full items-center justify-center rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 transition cursor-pointer">
+                Xem các khoản đã thanh toán
+            </button>
+        </div>
+
+        <!-- Cụm nút khi HỦY / THẤT BẠI / HẾT HẠN -->
+        <div id="payment-modal-actions-retry" class="mt-5 hidden flex-col gap-2.5">
+            <button type="button" id="btn-retry-payment"
+                    class="w-full rounded-xl bg-[#1e3a5f] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#162d4a] transition cursor-pointer">
+                Đóng & thử thanh toán lại
+            </button>
         </div>
     </div>
 </div>

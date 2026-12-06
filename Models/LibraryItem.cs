@@ -12,6 +12,7 @@ public class LibraryItem
     public string Barcode { get; set; } = null!;
 
     public LibraryItemStatus Status { get; set; }
+    public CirculationType CirculationType { get; set; } = CirculationType.HOME_LOAN;
 
     public DateTime? AcquiredAt { get; set; }
     public decimal? AcquisitionPrice { get; set; }
